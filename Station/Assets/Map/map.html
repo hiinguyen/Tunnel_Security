@@ -398,7 +398,14 @@
         </section>
         <section id="gis-legend-panel" class="gis-panel" hidden>
             <h2>Chú giải giám sát</h2>
-            <div class="gis-legend-row"><span class="gis-dot" style="background:#3B82F6"></span>Trạm trung tâm</div>
+            <div class="gis-legend-row">
+                <span class="gis-dot"
+                      style="background:#2563EB;
+                 border-radius:3px;
+                 border:1px solid #FFFFFF;">
+                </span>
+                Trạm trung tâm
+            </div>
             <div class="gis-legend-row"><span class="gis-dot" style="background:#10B981"></span>Hoạt động bình thường</div>
             <div class="gis-legend-row"><span class="gis-dot" style="background:#EAB308"></span>Cảnh báo / Trung bình</div>
             <div class="gis-legend-row"><span class="gis-dot" style="background:#F97316"></span>Cao</div>
@@ -725,6 +732,63 @@
             applyGisVisibility();
         }
 
+        function registerStationIcon() {
+            if (map.hasImage('hub-station-icon')) return;
+
+            const canvas = document.createElement('canvas');
+            canvas.width = 96;
+            canvas.height = 96;
+
+            const ctx = canvas.getContext('2d');
+            ctx.scale(2, 2);
+
+            // Nền xanh dương, hình vuông bo góc
+            ctx.beginPath();
+            ctx.roundRect(5, 5, 38, 38, 9);
+            ctx.fillStyle = '#2563EB';
+            ctx.fill();
+
+            // Viền trắng
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+
+            // Biểu tượng màn hình điều hành
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 1.8;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            ctx.beginPath();
+            ctx.roundRect(12, 13, 24, 16, 2);
+            ctx.stroke();
+
+            // Đường tín hiệu trên màn hình
+            ctx.beginPath();
+            ctx.moveTo(15, 22);
+            ctx.lineTo(19, 22);
+            ctx.lineTo(23, 17);
+            ctx.lineTo(27, 25);
+            ctx.lineTo(30, 20);
+            ctx.lineTo(33, 20);
+            ctx.stroke();
+
+            // Chân đế màn hình
+            ctx.beginPath();
+            ctx.moveTo(24, 29);
+            ctx.lineTo(24, 35);
+            ctx.moveTo(17, 35);
+            ctx.lineTo(31, 35);
+            ctx.stroke();
+
+            // Đăng ký icon với MapLibre
+            map.addImage(
+                'hub-station-icon',
+                ctx.getImageData(0, 0, 96, 96),
+                { pixelRatio: 2 }
+            );
+        }
+
         function setupSensorLayers() {
             const light = currentTheme === 'Light';
             const labelColor = light ? '#20374A' : '#E5EDF5';
@@ -744,11 +808,19 @@
                         'Warning', '#EAB308',  // (Giữ lại dự phòng data cũ)
                         'Low', '#6B7280',      // Xám
                         'Offline', '#6B7280',  // Xám
-                        '#10B981'              // Xanh lá (Mặc định - Online)
+                        light ? '#0DA271' : '#10B981'              // Xanh lá (Mặc định - Online)
                     ],
-                    'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 4.2, 14, 6.2, 17, 8.2],
-                    'circle-stroke-color': light ? '#FFFFFF' : '#102034',
-                    'circle-stroke-width': 1.8
+                    'circle-radius': light
+                        ? ['interpolate', ['linear'], ['zoom'],
+                            11, 4.8, 14, 7, 17, 9]
+                        : ['interpolate', ['linear'], ['zoom'],
+                            11, 4.2, 14, 6.2, 17, 8.2],
+
+                    'circle-stroke-color': light
+                        ? '#FFFFFF'
+                        : '#102034',
+
+                    'circle-stroke-width': light ? 2.2 : 1.8
                 }
             });
 
@@ -758,15 +830,49 @@
                 type: 'circle',
                 source: 'sensors',
                 filter: ['==', ['get', 'isHub'], true],
-                paint: { 'circle-color': '#3B82F6', 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 11, 14, 15, 17, 19], 'circle-opacity': 0.24 }
+                paint: {
+                    'circle-color': '#3B82F6',
+
+                    'circle-radius': [
+                        'interpolate', ['linear'], ['zoom'],
+                        11, 20,
+                        14, 24,
+                        17, 28
+                    ],
+
+                    'circle-opacity': 0.20,
+
+                    'circle-stroke-color': light
+                        ? '#2563EB'
+                        : '#60A5FA',
+
+                    'circle-stroke-width': 1.2,
+                    'circle-stroke-opacity': 0.8
+                }
             });
+
+            registerStationIcon();
 
             map.addLayer({
                 id: 'station-circle',
-                type: 'circle',
+                type: 'symbol',
                 source: 'sensors',
                 filter: ['==', ['get', 'isHub'], true],
-                paint: { 'circle-color': '#3B82F6', 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 7, 14, 10, 17, 12], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5 }
+
+                layout: {
+                    'icon-image': 'hub-station-icon',
+
+                    'icon-size': [
+                        'interpolate', ['linear'], ['zoom'],
+                        11, 0.75,
+                        14, 0.9,
+                        17, 1.0
+                    ],
+
+                    'icon-anchor': 'center',
+                    'icon-allow-overlap': true,
+                    'icon-ignore-placement': true
+                }
             });
 
             map.addLayer({
@@ -774,7 +880,7 @@
                 type: 'symbol',
                 source: 'sensors',
                 filter: ['==', ['get', 'isHub'], true],
-                layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 11, 11, 14, 12, 17, 14], 'text-variable-anchor': ['top', 'bottom', 'left', 'right'], 'text-radial-offset': 1.55 },
+                layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 11, 11, 14, 12, 17, 14], 'text-variable-anchor': ['top', 'bottom', 'left', 'right'], 'text-radial-offset': 2.3},
                 paint: { 'text-color': labelColor, 'text-halo-color': labelHalo, 'text-halo-width': 1.2 }
             });
 
@@ -921,7 +1027,7 @@
                                 'Medium', '#EAB308',   // Vàng
                                 'Warning', '#EAB308',
                                 'Low', '#6B7280',      // Xám
-                                '#10B981'              // Xanh lá (Mặc định Online)
+                                currentTheme === 'Light' ? '#0DA271' : '#10B981'              // Xanh lá (Mặc định Online)
                             ],
                             'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 14, 3.2, 17, 4.5]
                         },
