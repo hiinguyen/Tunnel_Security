@@ -201,11 +201,213 @@
                 box-shadow: none;
             }
         }
+
+        /* Controls belong to the map, and do not require any Internet assets. */
+        body {
+            --gis-panel: #172436;
+            --gis-text: #e7edf5;
+            --gis-muted: #adbdd0;
+            --gis-border: #43566d;
+            --gis-hover: #263b53;
+            --gis-input: #101d2e;
+        }
+
+            body.light-theme {
+                --gis-panel: #ffffff;
+                --gis-text: #26384a;
+                --gis-muted: #57697b;
+                --gis-border: #c7d1dc;
+                --gis-hover: #e8eef5;
+                --gis-input: #f3f6fa;
+            }
+
+        #gis-controls {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 5;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            max-width: calc(100% - 63px);
+            color: var(--gis-text);
+            font: 12px system-ui, sans-serif;
+        }
+
+            #gis-controls[hidden], .gis-panel[hidden] {
+                display: none !important;
+            }
+
+        .gis-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+            gap: 2px;
+            padding: 3px;
+            background: var(--gis-panel);
+            border: 1px solid var(--gis-border);
+            border-radius: 8px;
+            box-shadow: 0 2px 8px #0003;
+        }
+
+            .gis-toolbar button, .gis-panel button {
+                font: inherit;
+                font-weight: 600;
+                color: var(--gis-text);
+                background: transparent;
+                border: 1px solid transparent;
+                border-radius: 5px;
+                padding: 7px 8px;
+                cursor: pointer;
+                white-space: nowrap;
+            }
+
+                .gis-toolbar button:hover, .gis-panel button:hover,
+                .gis-toolbar button[aria-expanded="true"] {
+                    background: var(--gis-hover);
+                }
+
+                .gis-toolbar button:focus-visible, .gis-panel button:focus-visible,
+                .gis-panel input:focus-visible {
+                    outline: 2px solid #3b82f6;
+                    outline-offset: 1px;
+                }
+
+        .gis-panel {
+            width: 270px;
+            max-width: calc(100vw - 78px);
+            max-height: min(320px, calc(100vh - 90px));
+            box-sizing: border-box;
+            overflow: auto;
+            margin-top: 6px;
+            padding: 11px;
+            border-radius: 8px;
+            background: var(--gis-panel);
+            border: 1px solid var(--gis-border);
+            box-shadow: 0 5px 16px #0003;
+        }
+
+            .gis-panel h2 {
+                font-size: 13px;
+                margin: 0 0 9px;
+            }
+
+            .gis-panel > label {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                padding: 5px 0;
+            }
+
+            .gis-panel input[type="checkbox"] {
+                accent-color: #3678d6;
+                width: 15px;
+                height: 15px;
+            }
+
+            .gis-panel input[type="search"] {
+                box-sizing: border-box;
+                width: 100%;
+                padding: 8px 9px;
+                border: 1px solid var(--gis-border);
+                border-radius: 5px;
+                color: var(--gis-text);
+                background: var(--gis-input);
+                font: inherit;
+            }
+
+        #gis-search-results {
+            margin-top: 6px;
+        }
+
+            #gis-search-results button {
+                display: block;
+                text-align: left;
+                width: 100%;
+                white-space: normal;
+                border-bottom: 1px solid var(--gis-border);
+                border-radius: 0;
+            }
+
+                #gis-search-results button small {
+                    display: block;
+                    font-weight: normal;
+                    color: var(--gis-muted);
+                }
+
+        .gis-hint {
+            margin: 7px 0 0;
+            color: var(--gis-muted);
+            line-height: 1.45;
+            font-size: 11px;
+        }
+
+        .gis-legend-row {
+            display: flex;
+            gap: 9px;
+            align-items: center;
+            padding: 5px 0;
+        }
+
+        .gis-dot {
+            height: 11px;
+            width: 11px;
+            border-radius: 50%;
+            flex: 0 0 auto;
+            border: 1px solid var(--gis-border);
+        }
+
+        .gis-reset {
+            margin-top: 6px;
+            border-color: var(--gis-border) !important;
+            width: 100%;
+        }
     </style>
 </head>
 
 <body>
     <div id="map"></div>
+
+    <div id="gis-controls" aria-label="Công cụ bản đồ" hidden>
+        <div class="gis-toolbar" role="group" aria-label="Điều hướng bản đồ">
+            <button type="button" id="gis-search-button" aria-expanded="false" aria-controls="gis-search-panel">Tìm node</button>
+            <button type="button" id="gis-home" title="Về trạm trung tâm">Về trạm</button>
+            <button type="button" id="gis-fit" title="Căn khung toàn bộ node và tuyến">Toàn tuyến</button>
+            <button type="button" id="gis-layers-button" aria-expanded="false" aria-controls="gis-layers-panel">Lớp bản đồ</button>
+            <button type="button" id="gis-legend-button" aria-expanded="false" aria-controls="gis-legend-panel">Chú giải</button>
+        </div>
+        <section id="gis-search-panel" class="gis-panel" hidden>
+            <h2>Tìm node giám sát</h2>
+            <input id="gis-search-input" type="search" placeholder="Mã node hoặc tên hố ga" aria-label="Mã node hoặc tên hố ga" autocomplete="off">
+            <div id="gis-search-results" aria-live="polite"></div>
+        </section>
+        <section id="gis-layers-panel" class="gis-panel" hidden>
+            <h2>Lớp hiển thị</h2>
+            <label><input type="checkbox" data-gis-layer="nodeLabels" checked>Nhãn node</label>
+            <label><input type="checkbox" data-gis-layer="roads" checked>Đường giao thông</label>
+            <label><input type="checkbox" data-gis-layer="roadLabels" checked>Tên đường</label>
+            <label><input type="checkbox" data-gis-layer="places" checked>Tên địa danh</label>
+            <label><input type="checkbox" data-gis-layer="buildings" checked>Tòa nhà</label>
+            <label><input type="checkbox" data-gis-layer="land" checked>Cây xanh, đất đai</label>
+            <label><input type="checkbox" data-gis-layer="water" checked>Sông hồ, mặt nước</label>
+            <label><input type="checkbox" data-gis-layer="waterLabels" checked>Tên sông hồ</label>
+            <label><input type="checkbox" data-gis-layer="boundaries" checked>Địa giới hành chính</label>
+            <label><input type="checkbox" data-gis-layer="poi" checked>Địa điểm công cộng</label>
+            <button type="button" class="gis-reset" id="gis-reset-layers">Khôi phục mặc định</button>
+            <p class="gis-hint">Node, trạm và tuyến cống luôn hiển thị.</p>
+        </section>
+        <section id="gis-legend-panel" class="gis-panel" hidden>
+            <h2>Chú giải giám sát</h2>
+            <div class="gis-legend-row"><span class="gis-dot" style="background:#3B82F6"></span>Trạm trung tâm</div>
+            <div class="gis-legend-row"><span class="gis-dot" style="background:#10B981"></span>Hoạt động bình thường</div>
+            <div class="gis-legend-row"><span class="gis-dot" style="background:#EAB308"></span>Cảnh báo / Trung bình</div>
+            <div class="gis-legend-row"><span class="gis-dot" style="background:#F97316"></span>Cao</div>
+            <div class="gis-legend-row"><span class="gis-dot" style="background:#EF4444"></span>Nghiêm trọng</div>
+            <div class="gis-legend-row"><span class="gis-dot" style="background:#6B7280"></span>Thấp / Mất kết nối</div>
+            <p class="gis-hint">Màu tuyến cống theo trạng thái mô phỏng hiện tại.</p>
+        </section>
+    </div>
+
 
     <script src="libs/maplibre-gl.js"></script>
     <script src="libs/pmtiles.js"></script>
@@ -216,6 +418,163 @@
         let mapInitialized = false;
         let currentTheme = "Dark";
         let sensorsGeoJson = null;
+        let mapStartupComplete = false;
+        let styleChanging = false;
+        let pendingRefresh = false;
+        let appliedTheme = null;
+        let sensorInteractionsReady = false;
+        let searchMarker = null;
+        let searchMarkerTimer = null;
+
+        const gisLayerGroups = {
+            nodeLabels: ['relay-label', 'station-label'],
+            roads: ['street-areas', 'walking-paths', 'road-minor-casing', 'transportation', 'road-secondary-casing', 'road-secondary', 'road-major-casing', 'road-major', 'railway'],
+            roadLabels: ['transportation_name'],
+            places: ['place'],
+            buildings: ['building'],
+            land: ['landcover', 'sites'],
+            water: ['ocean', 'water', 'water-lines'],
+            waterLabels: ['water-labels', 'water-area-labels'],
+            boundaries: ['admin-boundaries', 'admin-labels'],
+            poi: ['important-pois', 'public-transport-labels']
+        };
+        const gisVisibility = Object.fromEntries(Object.keys(gisLayerGroups).map(k => [k, true]));
+
+        function applyGisVisibility() {
+            if (!window.map || styleChanging) return;
+            Object.entries(gisLayerGroups).forEach(([key, ids]) => {
+                ids.forEach(id => {
+                    if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', gisVisibility[key] ? 'visible' : 'none');
+                });
+            });
+        }
+
+        function validPoint(f) {
+            const c = f && f.geometry && f.geometry.coordinates;
+            return f && f.geometry && f.geometry.type === 'Point' && Array.isArray(c) && c.length >= 2 &&
+                Number.isFinite(c[0]) && Number.isFinite(c[1]) && Math.abs(c[0]) <= 180 && Math.abs(c[1]) <= 90;
+        }
+
+        function clearSearchMarker() {
+            if (searchMarkerTimer) clearTimeout(searchMarkerTimer);
+            if (searchMarker) searchMarker.remove();
+            searchMarker = null;
+            searchMarkerTimer = null;
+        }
+
+        function fitAllNodes(duration = 650) {
+            if (!window.map || !sensorsGeoJson || window.mapReadOnly) return;
+            const points = sensorsGeoJson.features.filter(validPoint);
+            if (!points.length) return;
+            clearSearchMarker();
+            if (points.length === 1) {
+                map.easeTo({ center: points[0].geometry.coordinates, zoom: 15, pitch: 0, bearing: 0, duration });
+                return;
+            }
+            const bounds = new maplibregl.LngLatBounds();
+            points.forEach(f => bounds.extend(f.geometry.coordinates));
+            const container = map.getContainer();
+            const padX = Math.min(60, Math.floor(container.clientWidth * 0.12));
+            const padY = Math.min(65, Math.floor(container.clientHeight * 0.18));
+            map.fitBounds(bounds, { padding: { top: padY, right: padX, bottom: padY, left: padX }, maxZoom: 15, pitch: 0, bearing: 0, duration });
+        }
+
+        function goToHub() {
+            if (!window.map || !sensorsGeoJson || window.mapReadOnly) return;
+            const hub = sensorsGeoJson.features.find(f => f.properties && f.properties.isHub && validPoint(f));
+            if (!hub) return;
+            clearSearchMarker();
+            map.easeTo({ center: hub.geometry.coordinates, zoom: 15.5, pitch: 0, duration: 650 });
+        }
+
+        const normalizeSearch = value => String(value || '').normalize('NFD')
+            .replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().trim();
+
+        function setupGisControls() {
+            const controls = document.getElementById('gis-controls');
+            if (window.mapReadOnly) return;
+            controls.hidden = false;
+            const input = document.getElementById('gis-search-input');
+            const results = document.getElementById('gis-search-results');
+            const panels = ['search', 'layers', 'legend'];
+
+            function closePanels() {
+                panels.forEach(key => {
+                    document.getElementById('gis-' + key + '-panel').hidden = true;
+                    document.getElementById('gis-' + key + '-button').setAttribute('aria-expanded', 'false');
+                });
+            }
+
+            function findNodes() {
+                results.replaceChildren();
+                const query = normalizeSearch(input.value);
+                if (!query) return;
+                const candidates = sensorsGeoJson ? sensorsGeoJson.features.filter(validPoint) : [];
+                const matches = candidates.filter(f => {
+                    const p = f.properties || {};
+                    return [p.code, p.name, p.id, p.line].some(v => normalizeSearch(v).includes(query));
+                }).slice(0, 8);
+                if (!matches.length) {
+                    const message = document.createElement('p');
+                    message.className = 'gis-hint';
+                    message.textContent = 'Không tìm thấy node phù hợp.';
+                    results.append(message);
+                    return;
+                }
+                matches.forEach(f => {
+                    const p = f.properties || {};
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.textContent = (p.code ? p.code + ' – ' : '') + (p.name || p.id || '');
+                    const detail = document.createElement('small');
+                    detail.textContent = p.line || '';
+                    button.append(detail);
+                    button.addEventListener('click', () => {
+                        if (!window.map) return;
+                        clearSearchMarker();
+                        const el = document.createElement('div');
+                        el.className = 'focus-ring';
+                        searchMarker = new maplibregl.Marker({ element: el }).setLngLat(f.geometry.coordinates).addTo(map);
+                        searchMarkerTimer = setTimeout(clearSearchMarker, 8000);
+                        closePanels();
+                        map.easeTo({ center: f.geometry.coordinates, zoom: Math.max(map.getZoom(), 16), pitch: 0, duration: 650 });
+                    });
+                    results.append(button);
+                });
+            }
+
+            panels.forEach(key => {
+                const button = document.getElementById('gis-' + key + '-button');
+                const panel = document.getElementById('gis-' + key + '-panel');
+                button.addEventListener('click', () => {
+                    const wasOpen = !panel.hidden;
+                    closePanels();
+                    if (!wasOpen) {
+                        panel.hidden = false;
+                        button.setAttribute('aria-expanded', 'true');
+                        if (key === 'search') { input.focus(); findNodes(); }
+                    }
+                });
+            });
+
+            input.addEventListener('input', findNodes);
+            input.addEventListener('keydown', event => {
+                if (event.key === 'Enter') { event.preventDefault(); results.querySelector('button')?.click(); }
+            });
+            document.getElementById('gis-home').addEventListener('click', () => { closePanels(); goToHub(); });
+            document.getElementById('gis-fit').addEventListener('click', () => { closePanels(); fitAllNodes(); });
+            const checkboxes = Array.from(controls.querySelectorAll('[data-gis-layer]'));
+            checkboxes.forEach(cb => cb.addEventListener('change', () => {
+                gisVisibility[cb.dataset.gisLayer] = cb.checked;
+                applyGisVisibility();
+            }));
+            document.getElementById('gis-reset-layers').addEventListener('click', () => {
+                checkboxes.forEach(cb => { cb.checked = true; gisVisibility[cb.dataset.gisLayer] = true; });
+                applyGisVisibility();
+            });
+            document.addEventListener('keydown', event => { if (event.key === 'Escape') closePanels(); });
+            document.addEventListener('pointerdown', event => { if (!controls.contains(event.target)) closePanels(); });
+        }
 
         // --- CẤU HÌNH CÁC TUYẾN CỐNG NỐI VỚI NHAU ---
         const routeConfigs = [
@@ -239,83 +598,19 @@
 
         if (window.chrome && window.chrome.webview) {
             window.chrome.webview.addEventListener('message', event => {
-                // SỬA Ở ĐÂY: Trả lại event.data gốc, bỏ JSON.parse đi
                 const msg = event.data;
-
+                if (!msg) return;
                 if (msg.type === "init") {
                     backendBaseUrl = msg.backend;
                     stationId = msg.station;
                     window.mapReadOnly = !!msg.readonly;
                     initMap();
-                }
-
-                if (msg.type === "focus-node") {
+                } else if (msg.type === "focus-node") {
                     window.focusTarget = { nodeId: msg.nodeId, nodeName: msg.nodeName, lineName: msg.lineName };
-                    applyFocusNode(!sensorsGeoJson);
-                }
-
-                if (msg.type === "refresh-data" && mapInitialized) {
-                    loadSensors();
-                    loadRoutes();
-                }
-
-                // --- HIỆU ỨNG NHÁY ĐỎ BẢN ĐỒ ---
-                // --- HIỆU ỨNG & ĐỔI MÀU BẢN ĐỒ THEO MỨC ĐỘ ---
-                if (msg.type === "highlight-node") {
-                    if (!sensorsGeoJson || !window.map) return;
-
-                    const node = sensorsGeoJson.features.find(f => f.properties.id === msg.nodeId);
-                    if (node) {
-                        const coords = node.geometry.coordinates;
-                        const severity = msg.severity; // Sẽ nhận: "Critical", "High", "Medium", "Low"
-                        const lineName = node.properties.line; // Thuộc tuyến nào (VD: Tuyến Kim Mã)
-
-                        // 1. ĐỔI MÀU TĨNH CHO NÚT (Cập nhật trực tiếp vào GeoJSON)
-                        node.properties.status = severity;
-                        window.map.getSource('sensors').setData(sensorsGeoJson);
-
-                        // 2. LÂY NHIỄM MÀU CHO ĐƯỜNG ỐNG (Routes)
-                        if (routesGeoJson) {
-                            const route = routesGeoJson.features.find(f => f.properties.name === lineName);
-                            if (route) {
-                                // Quét xem trên tuyến này có thằng nào nặng hơn không
-                                let highestSeverity = "Online";
-                                const nodesOnLine = sensorsGeoJson.features.filter(f => f.properties.line === lineName);
-
-                                if (nodesOnLine.some(n => n.properties.status === "Critical")) highestSeverity = "Critical";
-                                else if (nodesOnLine.some(n => n.properties.status === "High")) highestSeverity = "High";
-                                else if (nodesOnLine.some(n => n.properties.status === "Medium" || n.properties.status === "Warning")) highestSeverity = "Medium";
-
-                                route.properties.status = highestSeverity;
-                                window.map.getSource('routes').setData(routesGeoJson); // Cập nhật lại đường ống
-                            }
-                        }
-
-                        // 3. XỬ LÝ HOẠT ẢNH ANIMATION (Chỉ dùng cho Critical và High)
-                        if (!window.activeAlertMarkers) window.activeAlertMarkers = {};
-                        if (window.activeAlertMarkers[msg.nodeId]) {
-                            window.activeAlertMarkers[msg.nodeId].remove();
-                        }
-
-                        if (severity === "Critical" || severity === "High") {
-                            // Focus camera bản đồ nếu là Critical
-                            if (severity === "Critical") {
-                                window.map.flyTo({ center: coords, zoom: 17, pitch: 45, speed: 1.2 });
-                            }
-
-                            const el = document.createElement('div');
-                            el.className = severity === "Critical" ? 'pulse-critical' : 'blink-high';
-
-                            const marker = new maplibregl.Marker({ element: el })
-                                .setLngLat(coords)
-                                .addTo(window.map);
-
-                            window.activeAlertMarkers[msg.nodeId] = marker;
-
-                            // Tự xóa lớp nháy động sau 20 giây (Màu tĩnh vẫn giữ nguyên ở bước 1)
-                            setTimeout(() => marker.remove(), 20000);
-                        }
-                    }
+                    applyFocusNode(!sensorsGeoJson || !window.map || !map.getSource('sensors'));
+                } else if (msg.type === "refresh-data" && mapInitialized) {
+                    if (!mapStartupComplete || styleChanging) pendingRefresh = true;
+                    else loadSensors();
                 }
             });
         }
@@ -351,15 +646,36 @@
                 zoom: 14,                    // Zoom out ra một chút để thấy 4 tuyến rõ hơn
                 minZoom: 5,
                 maxZoom: 18,
-                style: 'style_dark.json'
+                style: currentTheme === 'Light' ? 'style_light.json' : 'style_dark.json'
             });
 
+            appliedTheme = currentTheme;
             map.addControl(new maplibregl.NavigationControl(), 'top-left');
             map.addControl(new maplibregl.ScaleControl(), 'bottom-left');
 
-            map.on('load', () => {
-                loadSensors();
+            map.on('style.load', () => {
+                if (!mapStartupComplete) return;
+                styleChanging = false;
+                // setStyle removes transient sources. Recreate them from live state, not nodes.json.
                 loadRoutes();
+                ensureSensorOverlay();
+                applyGisVisibility();
+                if (pendingRefresh) {
+                    pendingRefresh = false;
+                    loadSensors();
+                }
+            });
+
+            map.on('load', async () => {
+                await loadSensors();
+                mapStartupComplete = true;
+                setupGisControls();
+                if (!window.focusTarget && !window.mapReadOnly) fitAllNodes(0);
+                if (appliedTheme !== currentTheme) setTheme(currentTheme);
+                if (pendingRefresh && !styleChanging) {
+                    pendingRefresh = false;
+                    loadSensors();
+                }
                 sendMessage({ type: "mapready" });
             });
         }
@@ -371,18 +687,14 @@
                 if (!response.ok) throw new Error("Không thể tải nodes.json");
 
                 sensorsGeoJson = await response.json();
+                if (styleChanging) return;
 
-                if (map.getSource('sensors')) {
-                    map.getSource('sensors').setData(sensorsGeoJson);
-                } else {
-                    map.addSource('sensors', { type: 'geojson', data: sensorsGeoJson });
-                    setupSensorLayers();
-                    setupSensorInteractions();
-                    setupDraggableLogic();
-                }
+                loadRoutes();
+                ensureSensorOverlay();
                 applyFocusNode(false);
             } catch (e) {
                 console.error("Lỗi khi load dữ liệu cảm biến:", e);
+                if (sensorsGeoJson) return;
                 // Dữ liệu fallback
                 sensorsGeoJson = {
                     "type": "FeatureCollection",
@@ -391,18 +703,32 @@
                         { "type": "Feature", "geometry": { "type": "Point", "coordinates": [105.7965, 21.0385] }, "properties": { "id": "node-01", "name": "Hố ga dự phòng", "code": "DP-01", "isHub": false, "status": "Warning", "batteryLevel": 85, "rssi": -72, "sensorCount": 2, "cameraId": "CAM-001", "line": "Tuyến dự phòng" } }
                     ]
                 };
-                if (!map.getSource('sensors')) {
-                    map.addSource('sensors', { type: 'geojson', data: sensorsGeoJson });
-                    setupSensorLayers();
-                    setupSensorInteractions();
-                    setupDraggableLogic();
-                } else {
-                    map.getSource('sensors').setData(sensorsGeoJson);
-                }
+                loadRoutes();
+                ensureSensorOverlay();
+                applyFocusNode(false);
             }
         }
 
+        function ensureSensorOverlay() {
+            if (!window.map || !sensorsGeoJson) return;
+            if (map.getSource('sensors')) {
+                map.getSource('sensors').setData(sensorsGeoJson);
+            } else {
+                map.addSource('sensors', { type: 'geojson', data: sensorsGeoJson });
+                setupSensorLayers();
+            }
+            if (!sensorInteractionsReady) {
+                setupSensorInteractions();
+                setupDraggableLogic();
+                sensorInteractionsReady = true;
+            }
+            applyGisVisibility();
+        }
+
         function setupSensorLayers() {
+            const light = currentTheme === 'Light';
+            const labelColor = light ? '#20374A' : '#E5EDF5';
+            const labelHalo = light ? '#FFFFFF' : '#152235';
             // 1. Layer vẽ các nút hố ga (Sensors)
             map.addLayer({
                 id: 'sensors-circle',
@@ -420,9 +746,9 @@
                         'Offline', '#6B7280',  // Xám
                         '#10B981'              // Xanh lá (Mặc định - Online)
                     ],
-                    'circle-radius': 8,
-                    'circle-stroke-color': '#0f172a',
-                    'circle-stroke-width': 2
+                    'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 4.2, 14, 6.2, 17, 8.2],
+                    'circle-stroke-color': light ? '#FFFFFF' : '#102034',
+                    'circle-stroke-width': 1.8
                 }
             });
 
@@ -432,7 +758,7 @@
                 type: 'circle',
                 source: 'sensors',
                 filter: ['==', ['get', 'isHub'], true],
-                paint: { 'circle-color': '#3B82F6', 'circle-radius': 18, 'circle-opacity': 0.3 }
+                paint: { 'circle-color': '#3B82F6', 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 11, 14, 15, 17, 19], 'circle-opacity': 0.24 }
             });
 
             map.addLayer({
@@ -440,7 +766,7 @@
                 type: 'circle',
                 source: 'sensors',
                 filter: ['==', ['get', 'isHub'], true],
-                paint: { 'circle-color': '#3B82F6', 'circle-radius': 12, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 }
+                paint: { 'circle-color': '#3B82F6', 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 7, 14, 10, 17, 12], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5 }
             });
 
             map.addLayer({
@@ -448,8 +774,8 @@
                 type: 'symbol',
                 source: 'sensors',
                 filter: ['==', ['get', 'isHub'], true],
-                layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-variable-anchor': ['top', 'bottom', 'left', 'right'], 'text-radial-offset': 1.8 },
-                paint: { 'text-color': '#ffffff', 'text-halo-color': '#0b1121', 'text-halo-width': 2 }
+                layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 11, 11, 14, 12, 17, 14], 'text-variable-anchor': ['top', 'bottom', 'left', 'right'], 'text-radial-offset': 1.55 },
+                paint: { 'text-color': labelColor, 'text-halo-color': labelHalo, 'text-halo-width': 1.2 }
             });
 
             map.addLayer({
@@ -457,8 +783,9 @@
                 type: 'symbol',
                 source: 'sensors',
                 filter: ['!=', ['get', 'isHub'], true],
-                layout: { 'text-field': ['get', 'code'], 'text-font': ['Noto Sans Semibold'], 'text-size': 11, 'text-offset': [0, 1.8], 'text-anchor': 'top' },
-                paint: { 'text-color': '#cbd5e1', 'text-halo-color': '#0b1121', 'text-halo-width': 2 }
+                minzoom: 12.8,
+                layout: { 'text-field': ['get', 'code'], 'text-font': ['Noto Sans Semibold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 12.8, 10, 15, 11, 17, 12], 'text-offset': [0, 1.0], 'text-anchor': 'top', 'text-allow-overlap': false, 'text-padding': 2 },
+                paint: { 'text-color': labelColor, 'text-halo-color': labelHalo, 'text-halo-width': 1.15 }
             });
         }
 
@@ -492,16 +819,7 @@
             window.chrome.webview.addEventListener('message', event => {
                 const msg = event.data;
 
-                if (msg.type === "init") {
-                    backendBaseUrl = msg.backend;
-                    stationId = msg.station;
-                    initMap();
-                }
-
-                if (msg.type === "refresh-data" && mapInitialized) {
-                    loadSensors();
-                    loadRoutes();
-                }
+                if (!msg) return;
 
                 // 1. NHẬN LỆNH BÁO ĐỘNG (BẬT NHÁY, ĐỔI MÀU)
                 if (msg.type === "highlight-node") {
@@ -514,7 +832,7 @@
 
                         // Đổi màu tĩnh cho nút
                         node.properties.status = severity;
-                        window.map.getSource('sensors').setData(sensorsGeoJson);
+                        window.map.getSource('sensors')?.setData(sensorsGeoJson);
 
                         // Lây nhiễm màu cho tuyến cống
                         const route = routeConfigs.find(r => r.nodes.includes(msg.nodeId));
@@ -566,7 +884,7 @@
 
                         // Trả nút về màu xanh (Online)
                         node.properties.status = "Online";
-                        window.map.getSource('sensors').setData(sensorsGeoJson);
+                        window.map.getSource('sensors')?.setData(sensorsGeoJson);
 
                         // Trả đường ống về theo trạng thái các nút còn lại
                         const route = routeConfigs.find(r => r.nodes.includes(msg.nodeId));
@@ -605,8 +923,9 @@
                                 'Low', '#6B7280',      // Xám
                                 '#10B981'              // Xanh lá (Mặc định Online)
                             ],
-                            'line-width': 4
-                        }
+                            'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 14, 3.2, 17, 4.5]
+                        },
+                        layout: { 'line-cap': 'round', 'line-join': 'round' }
                     });
                 }
 
@@ -804,7 +1123,8 @@
                 new maplibregl.Popup({
                     closeOnClick: true,
                     maxWidth: 'none',
-                    offset: 15                  })
+                    offset: 15
+                })
                     .setLngLat(coords)
                     .setDOMContent(popupContent)
                     .addTo(map);
@@ -826,42 +1146,42 @@
             const hubTag = p.isHub
                 ? ' <span style="display: inline-block; vertical-align: middle; margin-left: 6px; padding: 1px 6px; border: 1px solid #1D4ED8; border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; color: #60A5FA;">HUB</span>'
                 : '';
-            const hubStyle = p.isHub ? 'color: #60a5fa; font-weight: 600;' : 'color: #94a3b8;';
+            const hubStyle = p.isHub ? 'color: #60a5fa; font-weight: 600;' : 'color: var(--gis-muted);';
 
             let html = `
-                    <div style="border-bottom: 1px solid #334155; padding-bottom: 8px; margin-bottom: 8px;">
-                        <div style="font-size: 15px; font-weight: 600; color: #f1f5f9;">${p.name}${hubTag}</div>
-                        <div style="font-size: 12px; ${hubStyle}">${p.code} • ${p.line || 'N/A'}</div>
-                    </div>
-                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 12px; margin-bottom: 10px;">
-                        <div><span style="color: #94a3b8;">Trạng thái:</span> <strong style="color: ${statusColor};"><span style="font-size: 9px; margin-right: 4px;">${statusMarker}</span>${p.status}</strong></div>
-                        <div><span style="color: #94a3b8;">Pin:</span> <strong style="color: #f1f5f9;">${p.batteryLevel}%</strong></div>
-                        <div><span style="color: #94a3b8;">RSSI:</span> <strong style="color: #f1f5f9;">${p.rssi} dBm</strong></div>
-                        <div><span style="color: #94a3b8;">Sensors:</span> <strong style="color: #f1f5f9;">${p.sensorCount}</strong></div>
-                    </div>
-                    <div id="sensors-section-${p.id}" style="border-top: 1px solid #334155; padding-top: 8px; margin-top: 8px;">
-                        <div style="font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #64748b; margin-bottom: 6px;">
-                            Cảm biến <span id="sensors-loading-${p.id}" style="font-weight: normal; letter-spacing: 0; text-transform: none;">(đang tải...)</span>
+                        <div style="border-bottom: 1px solid var(--gis-border); padding-bottom: 8px; margin-bottom: 8px;">
+                            <div style="font-size: 15px; font-weight: 600; color: var(--gis-text);">${p.name}${hubTag}</div>
+                            <div style="font-size: 12px; ${hubStyle}">${p.code} • ${p.line || 'N/A'}</div>
                         </div>
-                        <div id="sensors-list-${p.id}" style="max-height: 180px; overflow-y: auto;"></div>
-                    </div>
-                    <div style="margin-top: 12px; display: flex; gap: 8px;">
-                        ${p.cameraId ? `<button onclick="window.onViewCamera('${p.cameraId}','${p.id}')" style="flex: 1; padding: 7px 10px; background-color: #111621; color: #E6EEF3; border: 1px solid #2D3545; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600;">Xem camera</button>` : ''}
-                        <button onclick="window.onManageDevice('${p.id}')" style="flex: 1; padding: 7px 10px; background-color: #144BB8; color: #fff; border: 1px solid #144BB8; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600;">Quản lý</button>
-                    </div>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 12px; margin-bottom: 10px;">
+                            <div><span style="color: var(--gis-muted);">Trạng thái:</span> <strong style="color: ${statusColor};"><span style="font-size: 9px; margin-right: 4px;">${statusMarker}</span>${p.status}</strong></div>
+                            <div><span style="color: var(--gis-muted);">Pin:</span> <strong style="color: var(--gis-text);">${p.batteryLevel}%</strong></div>
+                            <div><span style="color: var(--gis-muted);">RSSI:</span> <strong style="color: var(--gis-text);">${p.rssi} dBm</strong></div>
+                            <div><span style="color: var(--gis-muted);">Sensors:</span> <strong style="color: var(--gis-text);">${p.sensorCount}</strong></div>
+                        </div>
+                        <div id="sensors-section-${p.id}" style="border-top: 1px solid var(--gis-border); padding-top: 8px; margin-top: 8px;">
+                            <div style="font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--gis-muted); margin-bottom: 6px;">
+                                Cảm biến (giả lập) <span id="sensors-loading-${p.id}" style="font-weight: normal; letter-spacing: 0; text-transform: none;">(đang tải...)</span>
+                            </div>
+                            <div id="sensors-list-${p.id}" style="max-height: 180px; overflow-y: auto;"></div>
+                        </div>
+                        <div style="margin-top: 12px; display: flex; gap: 8px;">
+                            ${p.cameraId ? `<button onclick="window.onViewCamera('${p.cameraId}','${p.id}')" style="flex: 1; padding: 7px 10px; background-color: var(--gis-input); color: var(--gis-text); border: 1px solid var(--gis-border); border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600;">Xem camera</button>` : ''}
+                            <button onclick="window.onManageDevice('${p.id}')" style="flex: 1; padding: 7px 10px; background-color: #144BB8; color: #fff; border: 1px solid #144BB8; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600;">Quản lý</button>
+                        </div>
 
-                    <div style="margin-top: 12px; padding-top: 8px; border-top: 1px dashed #334155;">
-                        <div style="font-size: 11px; color: #94a3b8; margin-bottom: 4px;">Sửa tọa độ (Lng, Lat):</div>
-                        <div style="display: flex; gap: 4px;">
-                            <input type="number" step="0.00001" id="lng-${p.id}" value="${coords[0].toFixed(5)}" style="width: 40%; font-size: 11px; background: transparent; color: inherit; border: 1px solid #64748b; border-radius: 3px; padding: 2px 4px;">
-                            <input type="number" step="0.00001" id="lat-${p.id}" value="${coords[1].toFixed(5)}" style="width: 40%; font-size: 11px; background: transparent; color: inherit; border: 1px solid #64748b; border-radius: 3px; padding: 2px 4px;">
-                            <button onclick="window.moveNodeToCoords('${p.id}', document.getElementById('lng-${p.id}').value, document.getElementById('lat-${p.id}').value)"
-                                    style="background: #6366f1; color: white; border: none; border-radius: 3px; cursor: pointer; flex: 1; font-size: 11px;">
-                                Cập nhật
-                            </button>
+                        <div style="margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--gis-border);">
+                            <div style="font-size: 11px; color: var(--gis-muted); margin-bottom: 4px;">Sửa tọa độ (Lng, Lat):</div>
+                            <div style="display: flex; gap: 4px;">
+                                <input type="number" step="0.00001" id="lng-${p.id}" value="${coords[0].toFixed(5)}" style="width: 40%; font-size: 11px; background: transparent; color: inherit; border: 1px solid #64748b; border-radius: 3px; padding: 2px 4px;">
+                                <input type="number" step="0.00001" id="lat-${p.id}" value="${coords[1].toFixed(5)}" style="width: 40%; font-size: 11px; background: transparent; color: inherit; border: 1px solid #64748b; border-radius: 3px; padding: 2px 4px;">
+                                <button onclick="window.moveNodeToCoords('${p.id}', document.getElementById('lng-${p.id}').value, document.getElementById('lat-${p.id}').value)"
+                                        style="background: #6366f1; color: white; border: none; border-radius: 3px; cursor: pointer; flex: 1; font-size: 11px;">
+                                    Cập nhật
+                                </button>
+                            </div>
                         </div>
-                    </div>
-                `;
+                    `;
             container.innerHTML = html;
         }
 
@@ -887,22 +1207,22 @@
             const sensorColor = isCritical ? '#FF5252' : (isWarning ? '#FFD166' : '#3FCF8E');
             const tag = getSensorTag(s.type);
             // Instrument tag (text) instead of a pictogram; tint encodes sensor identity, not severity.
-            const tagHtml = `<span style="display: inline-block; min-width: 34px; text-align: center; padding: 1px 5px; border: 1px solid #2D3545; border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; color: ${tag.color};">${tag.code}</span>`;
-            return `<div style="display: flex; justify-content: space-between; align-items: center; padding: 5px 8px; margin-bottom: 4px; background-color: #111621; border: 1px solid #1F2937; border-radius: 6px; font-size: 12px;"><div style="display: flex; align-items: center; gap: 8px;">${tagHtml}<span style="color: inherit;">${s.name}</span></div><div style="display: flex; align-items: center; gap: 4px;"><span style="font-weight: 600; font-variant-numeric: tabular-nums; color: ${sensorColor};">${s.currentValue?.toFixed(1) || 'N/A'}</span><span style="color: #94a3b8;">${s.unit}</span></div></div>`;
+            const tagHtml = `<span style="display: inline-block; min-width: 34px; text-align: center; padding: 1px 5px; border: 1px solid var(--gis-border); border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; color: ${tag.color};">${tag.code}</span>`;
+            return `<div style="display: flex; justify-content: space-between; align-items: center; padding: 5px 8px; margin-bottom: 4px; background-color: var(--gis-input); border: 1px solid var(--gis-border); border-radius: 6px; font-size: 12px;"><div style="display: flex; align-items: center; gap: 8px;">${tagHtml}<span style="color: inherit;">${s.name}</span></div><div style="display: flex; align-items: center; gap: 4px;"><span style="font-weight: 600; font-variant-numeric: tabular-nums; color: ${sensorColor};">${s.currentValue?.toFixed(1) || 'N/A'}</span><span style="color: var(--gis-muted);">${s.unit}</span></div></div>`;
         }
 
         // Sensor identity colors match MonitoringSensor*Brush in Station/Styles/Colors.xaml.
         function getSensorTag(type) {
             const tags = {
                 'Temperature': { code: 'TEMP', color: '#FFB347' },
-                'Humidity':    { code: 'HUM',  color: '#22D3EE' },
-                'Vibration':   { code: 'VIB',  color: '#84CC16' },
-                'Pressure':    { code: 'PRES', color: '#818CF8' },
-                'Gas':         { code: 'GAS',  color: '#2DD4BF' },
-                'Radar':       { code: 'RAD',  color: '#94A3B8' },
-                'SmokeFire':   { code: 'FIRE', color: '#94A3B8' },
-                'WaterLevel':  { code: 'LVL',  color: '#94A3B8' },
-                'Motion':      { code: 'MOT',  color: '#94A3B8' }
+                'Humidity': { code: 'HUM', color: '#22D3EE' },
+                'Vibration': { code: 'VIB', color: '#84CC16' },
+                'Pressure': { code: 'PRES', color: '#818CF8' },
+                'Gas': { code: 'GAS', color: '#2DD4BF' },
+                'Radar': { code: 'RAD', color: '#94A3B8' },
+                'SmokeFire': { code: 'FIRE', color: '#94A3B8' },
+                'WaterLevel': { code: 'LVL', color: '#94A3B8' },
+                'Motion': { code: 'MOT', color: '#94A3B8' }
             };
             return tags[type] || { code: 'SEN', color: '#94A3B8' };
         }
@@ -912,12 +1232,12 @@
 
         // --- CẬP NHẬT TỌA ĐỘ BẰNG TAY TỪ POPUP ---
         window.moveNodeToCoords = function (nodeId, newLng, newLat) {
-            if (!sensorsGeoJson) return;
+            if (!sensorsGeoJson || window.mapReadOnly) return;
 
             const lng = parseFloat(newLng);
             const lat = parseFloat(newLat);
 
-            if (isNaN(lng) || isNaN(lat)) {
+            if (!Number.isFinite(lng) || !Number.isFinite(lat) || Math.abs(lng) > 180 || Math.abs(lat) > 90) {
                 alert("Vui lòng nhập tọa độ hợp lệ!");
                 return;
             }
@@ -991,22 +1311,13 @@
         };
 
         function setTheme(theme) {
-            currentTheme = theme || "Dark";
-
-            if (currentTheme === "Light") {
-                document.body.classList.add('light-theme');
-            } else {
-                document.body.classList.remove('light-theme');
-            }
-
-            if (window.map) {
-                const styleFile = currentTheme === "Light" ? 'style_light.json' : 'style_dark.json';
-                window.map.setStyle(styleFile);
-
-                window.map.once('style.load', () => {
-                    loadSensors();
-                    loadRoutes();
-                });
+            currentTheme = theme === 'Light' ? 'Light' : 'Dark';
+            document.body.classList.toggle('light-theme', currentTheme === 'Light');
+            if (window.map && mapStartupComplete && appliedTheme !== currentTheme) {
+                appliedTheme = currentTheme;
+                styleChanging = true;
+                const styleFile = currentTheme === 'Light' ? 'style_light.json' : 'style_dark.json';
+                window.map.setStyle(styleFile, { diff: false });
             }
             console.log("Theme changed to:", currentTheme);
         }
