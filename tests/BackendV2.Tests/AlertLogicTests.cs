@@ -228,3 +228,124 @@ public class SafetyCalculatorTests
         Assert.Equal("unknown", SafetyCalculator.Compute("ST-01", Now, [], [], [], AlertSnapshot.Empty).Level);
     }
 }
+
+public class SensorAlertPolicyTests
+{
+	private static SensorLevelChanged Signal(
+		string kind,
+		string sensorId,
+		byte node = 3,
+		int line = 1)
+	{
+		return new SensorLevelChanged(
+			sensorId,
+			$"L{line}-N{node}",
+			line,
+			node,
+			kind,
+			1,
+			ReadingLevel.Warning,
+			10,
+			5,
+			DateTimeOffset.UtcNow);
+	}
+
+	[Theory]
+	[InlineData(ReadingLevel.Warning)]
+	[InlineData(ReadingLevel.Critical)]
+	public void Radar_is_always_critical(
+		ReadingLevel level)
+	{
+		Assert.Equal(
+			AlertSeverity.Critical,
+			SensorAlertPolicy.GetSeverity("radar", level));
+	}
+
+	[Fact]
+	public void Intrusion_cannot_auto_resolve()
+	{
+		Assert.False(
+			SensorAlertPolicy.CanAutoResolve("radar"));
+	}
+
+	[Theory]
+	[InlineData("temp")]
+	[InlineData("water")]
+	[InlineData("light")]
+	public void Other_sensor_alerts_can_auto_resolve(
+		string kind)
+	{
+		Assert.True(
+			SensorAlertPolicy.CanAutoResolve(kind));
+	}
+
+	[Fact]
+	public void Radar_alerts_on_same_node_share_key()
+	{
+		var first = Signal("radar", "radar-1");
+		var second = Signal("radar", "radar-2");
+
+		Assert.Equal(
+			SensorAlertPolicy.GetKey(first),
+			SensorAlertPolicy.GetKey(second));
+	}
+
+	[Fact]
+	public void Different_nodes_have_different_keys()
+	{
+		var first = Signal("radar", "radar-1", node: 3);
+		var second = Signal("radar", "radar-2", node: 4);
+
+		Assert.NotEqual(
+			SensorAlertPolicy.GetKey(first),
+			SensorAlertPolicy.GetKey(second));
+	}
+
+	[Fact]
+	public void Different_lines_have_different_keys()
+	{
+		var first = Signal("radar", "radar-1", line: 1);
+		var second = Signal("radar", "radar-2", line: 2);
+
+		Assert.NotEqual(
+			SensorAlertPolicy.GetKey(first),
+			SensorAlertPolicy.GetKey(second));
+	}
+
+	[Fact]
+	public void Different_environment_sensors_are_independent()
+	{
+		var first = Signal("temp", "temp-1");
+		var second = Signal("temp", "temp-2");
+
+		Assert.NotEqual(
+			SensorAlertPolicy.GetKey(first),
+			SensorAlertPolicy.GetKey(second));
+	}
+
+	[Fact]
+	public void Existing_legacy_radar_alert_is_reused()
+	{
+		var existing = new Alert
+		{
+			Key = "sensor:radar-1",
+			LineId = 1,
+			NodeByteId = 3,
+			SensorKind = "radar",
+			State = AlertState.Open
+		};
+
+		var alerts = new Dictionary<string, Alert>
+		{
+			[existing.Key] = existing
+		};
+
+		var signal = Signal("radar", "radar-2");
+
+		Assert.Same(
+			existing,
+			SensorAlertPolicy.FindActive(alerts, signal));
+	}
+}
+
+
