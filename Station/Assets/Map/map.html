@@ -134,13 +134,22 @@
             }
         }
 
-        /* 🔴 CRITICAL: Nút màu đỏ tĩnh + Sóng radar nhỏ tỏa ra từ tâm */
-        .pulse-critical {
+        /* Marker cảnh báo nằm đè lên node: không được chặn click/kéo thả của node bên dưới */
+        .pulse-critical,
+        .blink-high,
+        .blink-medium {
             width: 16px; /* Kích thước bằng nút hố ga bình thường */
             height: 16px;
-            background-color: #EF4444;
             border: 2px solid #FFFFFF;
             border-radius: 50%;
+            pointer-events: none;
+            animation: node-blinker 0.6s infinite alternate; /* Sáng lên rồi mờ đi */
+        }
+
+        /* 🔴 CRITICAL: Nút đỏ nháy + Sóng radar tỏa ra từ tâm */
+        .pulse-critical {
+            background-color: #EF4444;
+            --glow: #EF4444;
             position: relative;
         }
             /* Vòng sóng tỏa ra ngoài */
@@ -168,13 +177,16 @@
             pointer-events: none;
         }
 
+        /* 🟠 HIGH: cam nháy */
         .blink-high {
-            width: 16px;
-            height: 16px;
             background-color: #F97316;
-            border: 2px solid #FFFFFF;
-            border-radius: 50%;
-            animation: node-blinker 0.6s infinite alternate; /* Sáng lên rồi mờ đi */
+            --glow: #F97316;
+        }
+
+        /* 🟡 MEDIUM: vàng nháy */
+        .blink-medium {
+            background-color: #EAB308;
+            --glow: #EAB308;
         }
 
         /* Khung hình Animation */
@@ -193,7 +205,7 @@
         @keyframes node-blinker {
             0% {
                 opacity: 1;
-                box-shadow: 0 0 12px #F97316;
+                box-shadow: 0 0 12px var(--glow, #F97316);
             }
 
             100% {
@@ -612,14 +624,120 @@
                     stationId = msg.station;
                     window.mapReadOnly = !!msg.readonly;
                     initMap();
+                } else if (msg.type === "clear-selection") {
+                    if (window.map) setSelectedRing(null);
                 } else if (msg.type === "focus-node") {
                     window.focusTarget = { nodeId: msg.nodeId, nodeName: msg.nodeName, lineName: msg.lineName };
                     applyFocusNode(!sensorsGeoJson || !window.map || !map.getSource('sensors'));
                 } else if (msg.type === "refresh-data" && mapInitialized) {
                     if (!mapStartupComplete || styleChanging) pendingRefresh = true;
                     else loadSensors();
+                } else if (msg.type === "highlight-node") {
+                    // Cảnh báo: nháy node theo mức độ (đỏ = Critical, cam = High, vàng = Medium) cho tới khi được xác nhận
+                    handleHighlightNode(msg);
+                } else if (msg.type === "restore-node") {
+                    handleRestoreNode(msg);
                 }
             });
+        }
+
+        // ===== CẢNH BÁO TRÊN BẢN ĐỒ =====
+        const ALERT_MARKER_CLASS = { Critical: 'pulse-critical', High: 'blink-high', Medium: 'blink-medium' };
+        const activeAlerts = {};        // id node -> mức độ cảnh báo đang hiển thị
+        const activeAlertMarkers = {};  // id node -> marker nháy
+        let pendingAlertMsgs = [];      // cảnh báo tới khi nodes.json chưa tải xong
+
+        // Khớp theo id; nếu id backend khác id bản đồ thì khớp theo tên + tuyến, rồi chỉ theo tên (như focus-node).
+        function findMapNode(msg) {
+            const feats = sensorsGeoJson.features;
+            return feats.find(f => f.properties.id === msg.nodeId)
+                || (msg.nodeName && (feats.find(f => f.properties.name === msg.nodeName && f.properties.line === msg.lineName)
+                    || feats.find(f => f.properties.name === msg.nodeName)))
+                || null;
+        }
+
+        function worstStatus(features) {
+            const has = (...s) => features.some(f => s.includes(f.properties.status));
+            if (has("Critical")) return "Critical";
+            if (has("High")) return "High";
+            if (has("Medium", "Warning")) return "Medium";
+            return "Online";
+        }
+
+        // Tuyến cống lấy màu của node nặng nhất trên tuyến.
+        function refreshRouteStatus(nodeId) {
+            const route = routeConfigs.find(r => r.nodes.includes(nodeId));
+            if (!route) return;
+            route.status = worstStatus(sensorsGeoJson.features.filter(f => route.nodes.includes(f.properties.id)));
+            updateRoutes();
+        }
+
+        function removeAlertMarker(nodeId) {
+            if (!activeAlertMarkers[nodeId]) return;
+            activeAlertMarkers[nodeId].remove();
+            delete activeAlertMarkers[nodeId];
+        }
+
+        function showAlertMarker(nodeId, coords, severity) {
+            removeAlertMarker(nodeId);
+            const markerClass = ALERT_MARKER_CLASS[severity];
+            if (!markerClass) return;
+            const el = document.createElement('div');
+            el.className = markerClass;
+            activeAlertMarkers[nodeId] = new maplibregl.Marker({ element: el }).setLngLat(coords).addTo(window.map);
+        }
+
+        function handleHighlightNode(msg) {
+            if (!sensorsGeoJson || !window.map || !window.map.getSource('sensors')) {
+                pendingAlertMsgs.push(msg); // phát lại sau khi nạp xong node
+                return;
+            }
+            const node = findMapNode(msg);
+            if (!node) return;
+
+            const nodeId = node.properties.id;
+            const severity = msg.severity;
+            activeAlerts[nodeId] = severity;
+
+            node.properties.status = severity; // đổi màu tĩnh của node
+            window.map.getSource('sensors').setData(sensorsGeoJson);
+            refreshRouteStatus(nodeId);
+            showAlertMarker(nodeId, node.geometry.coordinates, severity);
+
+            if (severity === "Critical") {
+                window.map.flyTo({ center: node.geometry.coordinates, zoom: 17, pitch: 45, speed: 1.2 });
+            }
+        }
+
+        function handleRestoreNode(msg) {
+            if (!sensorsGeoJson || !window.map || !window.map.getSource('sensors')) {
+                pendingAlertMsgs = pendingAlertMsgs.filter(m => m.nodeId !== msg.nodeId);
+                return;
+            }
+            const node = findMapNode(msg);
+            if (!node) return;
+
+            const nodeId = node.properties.id;
+            removeAlertMarker(nodeId);
+            delete activeAlerts[nodeId];
+
+            node.properties.status = "Online";
+            window.map.getSource('sensors').setData(sensorsGeoJson);
+            refreshRouteStatus(nodeId);
+        }
+
+        // Sau khi nạp lại nodes.json: giữ màu các node đang cảnh báo và phát lại cảnh báo đến sớm.
+        function restoreAlertsAfterReload() {
+            sensorsGeoJson.features.forEach(f => {
+                const severity = activeAlerts[f.properties.id];
+                if (severity) f.properties.status = severity;
+            });
+            const src = window.map && map.getSource('sensors');
+            if (src) src.setData(sensorsGeoJson);
+
+            const queued = pendingAlertMsgs;
+            pendingAlertMsgs = [];
+            queued.forEach(handleHighlightNode);
         }
 
         // Zoom vào node được yêu cầu và vẽ vòng đánh dấu. Gọi lại sau mỗi lần nạp lại dữ liệu/đổi theme.
@@ -667,6 +785,7 @@
                 loadRoutes();
                 ensureSensorOverlay();
                 applyGisVisibility();
+                restoreAlertsAfterReload(); // phát lại cảnh báo đến trong lúc đổi theme
                 if (pendingRefresh) {
                     pendingRefresh = false;
                     loadSensors();
@@ -694,7 +813,11 @@
                 if (!response.ok) throw new Error("Không thể tải nodes.json");
 
                 sensorsGeoJson = await response.json();
-                if (styleChanging) return;
+                if (styleChanging) {
+                    // style.load sẽ dựng lại overlay; giữ màu cảnh báo cho dữ liệu vừa nạp
+                    restoreAlertsAfterReload();
+                    return;
+                }
 
                 loadRoutes();
                 ensureSensorOverlay();
@@ -713,6 +836,12 @@
                 loadRoutes();
                 ensureSensorOverlay();
                 applyFocusNode(false);
+            }
+
+            try {
+                restoreAlertsAfterReload();
+            } catch (e) {
+                console.error("Lỗi khi khôi phục cảnh báo trên bản đồ:", e);
             }
         }
 
@@ -793,6 +922,23 @@
             const light = currentTheme === 'Light';
             const labelColor = light ? '#20374A' : '#E5EDF5';
             const labelHalo = light ? '#FFFFFF' : '#152235';
+
+            // 0. Vòng đánh dấu node đang chọn (nằm dưới các layer node)
+            if (!map.getSource('selected-node')) {
+                map.addSource('selected-node', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+            }
+            map.addLayer({
+                id: 'node-selected-ring',
+                type: 'circle',
+                source: 'selected-node',
+                paint: {
+                    'circle-radius': 17,
+                    'circle-color': 'rgba(41,121,255,0.15)',
+                    'circle-stroke-color': '#2979FF',
+                    'circle-stroke-width': 2.5
+                }
+            });
+
             // 1. Layer vẽ các nút hố ga (Sensors)
             map.addLayer({
                 id: 'sensors-circle',
@@ -920,94 +1066,6 @@
             map.getSource('routes').setData(geojson);
         }
 
-        // --- CẬP NHẬT LOGIC LẮNG NGHE LỆNH TỪ C# ---
-        if (window.chrome && window.chrome.webview) {
-            window.chrome.webview.addEventListener('message', event => {
-                const msg = event.data;
-
-                if (!msg) return;
-
-                // 1. NHẬN LỆNH BÁO ĐỘNG (BẬT NHÁY, ĐỔI MÀU)
-                if (msg.type === "highlight-node") {
-                    if (!sensorsGeoJson || !window.map) return;
-                    const node = sensorsGeoJson.features.find(f => f.properties.id === msg.nodeId);
-
-                    if (node) {
-                        const coords = node.geometry.coordinates;
-                        const severity = msg.severity;
-
-                        // Đổi màu tĩnh cho nút
-                        node.properties.status = severity;
-                        window.map.getSource('sensors')?.setData(sensorsGeoJson);
-
-                        // Lây nhiễm màu cho tuyến cống
-                        const route = routeConfigs.find(r => r.nodes.includes(msg.nodeId));
-                        if (route) {
-                            let highest = "Online";
-                            const nodesOnLine = sensorsGeoJson.features.filter(f => route.nodes.includes(f.properties.id));
-                            if (nodesOnLine.some(n => n.properties.status === "Critical")) highest = "Critical";
-                            else if (nodesOnLine.some(n => n.properties.status === "High")) highest = "High";
-                            else if (nodesOnLine.some(n => n.properties.status === "Medium" || n.properties.status === "Warning")) highest = "Medium";
-
-                            route.status = highest;
-                            updateRoutes(); // Vẽ lại tuyến với màu mới
-                        }
-
-                        // Xử lý hiệu ứng nháy/sóng radar
-                        if (!window.activeAlertMarkers) window.activeAlertMarkers = {};
-                        if (window.activeAlertMarkers[msg.nodeId]) {
-                            window.activeAlertMarkers[msg.nodeId].remove();
-                        }
-
-                        if (severity === "Critical" || severity === "High") {
-                            if (severity === "Critical") {
-                                window.map.flyTo({ center: coords, zoom: 17, pitch: 45, speed: 1.2 });
-                            }
-
-                            const el = document.createElement('div');
-                            el.className = severity === "Critical" ? 'pulse-critical' : 'blink-high';
-
-                            const marker = new maplibregl.Marker({ element: el })
-                                .setLngLat(coords)
-                                .addTo(window.map);
-
-                            window.activeAlertMarkers[msg.nodeId] = marker;
-                        }
-                    }
-                }
-
-                // 2. NHẬN LỆNH ĐÃ XỬ LÝ (TẮT NHÁY, VỀ XANH)
-                else if (msg.type === "restore-node") {
-                    if (!sensorsGeoJson || !window.map) return;
-                    const node = sensorsGeoJson.features.find(f => f.properties.id === msg.nodeId);
-
-                    if (node) {
-                        // Tắt hiệu ứng nháy
-                        if (window.activeAlertMarkers && window.activeAlertMarkers[msg.nodeId]) {
-                            window.activeAlertMarkers[msg.nodeId].remove();
-                            delete window.activeAlertMarkers[msg.nodeId];
-                        }
-
-                        // Trả nút về màu xanh (Online)
-                        node.properties.status = "Online";
-                        window.map.getSource('sensors')?.setData(sensorsGeoJson);
-
-                        // Trả đường ống về theo trạng thái các nút còn lại
-                        const route = routeConfigs.find(r => r.nodes.includes(msg.nodeId));
-                        if (route) {
-                            let highest = "Online";
-                            const nodesOnLine = sensorsGeoJson.features.filter(f => route.nodes.includes(f.properties.id));
-                            if (nodesOnLine.some(n => n.properties.status === "Critical")) highest = "Critical";
-                            else if (nodesOnLine.some(n => n.properties.status === "High")) highest = "High";
-                            else if (nodesOnLine.some(n => n.properties.status === "Medium" || n.properties.status === "Warning")) highest = "Medium";
-
-                            route.status = highest;
-                            updateRoutes();
-                        }
-                    }
-                }
-            });
-        }
         async function loadRoutes() {
             try {
                 const emptyGeojson = { "type": "FeatureCollection", "features": [] };
@@ -1204,172 +1262,44 @@
                 }
             });
         }
+        // Chọn node: không mở popup nữa. Bản đồ chỉ báo node được chọn cho C#,
+        // C# hiển thị cảm biến + camera của node trong panel bên phải.
+        function selectNode(props, coords) {
+            setSelectedRing(coords);
+            sendMessage({
+                type: "nodeselected",
+                nodeId: props.id,
+                nodeName: props.name,
+                nodeCode: props.code,
+                lineName: props.line,
+                isHub: props.isHub === true || props.isHub === "true",
+                status: props.status
+            });
+            // Dịch tâm bản đồ sang trái để node không bị panel chi tiết (bên phải) che.
+            map.easeTo({ center: coords, offset: [-190, 0], duration: 500, essential: true });
+        }
+
+        function setSelectedRing(coords) {
+            const src = map.getSource('selected-node');
+            if (!src) return;
+            src.setData(coords
+                ? { type: 'Feature', geometry: { type: 'Point', coordinates: coords }, properties: {} }
+                : { type: 'FeatureCollection', features: [] });
+        }
+
         function setupSensorInteractions() {
-            const popupLayers = ['sensors-circle', 'station-circle'];
-            map.on('click', popupLayers, async (e) => {
-                if (window.mapReadOnly) return;
+            const selectableLayers = ['sensors-circle', 'station-circle'];
+            map.on('click', selectableLayers, (e) => {
                 const p = e.features[0].properties;
-
-                // Lấy tọa độ thực tế từ RAM (bộ nhớ) để tránh bị cache đồ họa
+                // Lấy tọa độ thực tế từ RAM để tránh bị cache đồ họa
                 const memNode = sensorsGeoJson.features.find(f => f.properties.id === p.id);
-                const coords = memNode ? memNode.geometry.coordinates.slice() : e.features[0].geometry.coordinates.slice();
-
-                while (Math.abs(e.lngLat.lng - coords[0]) > 180) { coords[0] += e.lngLat.lng > coords[0] ? 360 : -360; }
-
-                const popupContent = document.createElement('div');
-                buildPopupHTML(popupContent, p, coords);
-
-                map.flyTo({
-                    center: coords,
-                    offset: [0, -100],
-                    speed: 1.5,
-                    essential: true
-                });
-
-                new maplibregl.Popup({
-                    closeOnClick: true,
-                    maxWidth: 'none',
-                    offset: 15
-                })
-                    .setLngLat(coords)
-                    .setDOMContent(popupContent)
-                    .addTo(map);
-
-                loadSensorDetailsForPopup(p.id, p.isHub);
+                const coords = (memNode ? memNode.geometry.coordinates : e.features[0].geometry.coordinates).slice();
+                selectNode(p, coords);
             });
 
-            map.on('mouseenter', popupLayers, () => { map.getCanvas().style.cursor = 'pointer'; });
-            map.on('mouseleave', popupLayers, () => { map.getCanvas().style.cursor = ''; });
+            map.on('mouseenter', selectableLayers, () => { map.getCanvas().style.cursor = 'pointer'; });
+            map.on('mouseleave', selectableLayers, () => { map.getCanvas().style.cursor = ''; });
         }
-
-        function buildPopupHTML(container, p, coords) {
-            // Severity palette from DESIGN.md. Each status also gets a geometric marker so it
-            // never relies on color alone: circle = online, triangle = warning/critical, ring = offline.
-            const statusColors = { 'Online': '#3FCF8E', 'Warning': '#FFD166', 'Critical': '#FF5252', 'Offline': '#7B7E85' };
-            const statusMarkers = { 'Online': '●', 'Warning': '▲', 'Critical': '▲', 'Offline': '○' };
-            const statusColor = statusColors[p.status] || '#94A3B8';
-            const statusMarker = statusMarkers[p.status] || '○';
-            const hubTag = p.isHub
-                ? ' <span style="display: inline-block; vertical-align: middle; margin-left: 6px; padding: 1px 6px; border: 1px solid #1D4ED8; border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; color: #60A5FA;">HUB</span>'
-                : '';
-            const hubStyle = p.isHub ? 'color: #60a5fa; font-weight: 600;' : 'color: var(--gis-muted);';
-
-            let html = `
-                        <div style="border-bottom: 1px solid var(--gis-border); padding-bottom: 8px; margin-bottom: 8px;">
-                            <div style="font-size: 15px; font-weight: 600; color: var(--gis-text);">${p.name}${hubTag}</div>
-                            <div style="font-size: 12px; ${hubStyle}">${p.code} • ${p.line || 'N/A'}</div>
-                        </div>
-                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 12px; margin-bottom: 10px;">
-                            <div><span style="color: var(--gis-muted);">Trạng thái:</span> <strong style="color: ${statusColor};"><span style="font-size: 9px; margin-right: 4px;">${statusMarker}</span>${p.status}</strong></div>
-                            <div><span style="color: var(--gis-muted);">Pin:</span> <strong style="color: var(--gis-text);">${p.batteryLevel}%</strong></div>
-                            <div><span style="color: var(--gis-muted);">RSSI:</span> <strong style="color: var(--gis-text);">${p.rssi} dBm</strong></div>
-                            <div><span style="color: var(--gis-muted);">Sensors:</span> <strong style="color: var(--gis-text);">${p.sensorCount}</strong></div>
-                        </div>
-                        <div id="sensors-section-${p.id}" style="border-top: 1px solid var(--gis-border); padding-top: 8px; margin-top: 8px;">
-                            <div style="font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--gis-muted); margin-bottom: 6px;">
-                                Cảm biến (giả lập) <span id="sensors-loading-${p.id}" style="font-weight: normal; letter-spacing: 0; text-transform: none;">(đang tải...)</span>
-                            </div>
-                            <div id="sensors-list-${p.id}" style="max-height: 180px; overflow-y: auto;"></div>
-                        </div>
-                        <div style="margin-top: 12px; display: flex; gap: 8px;">
-                            ${p.cameraId ? `<button onclick="window.onViewCamera('${p.cameraId}','${p.id}')" style="flex: 1; padding: 7px 10px; background-color: var(--gis-input); color: var(--gis-text); border: 1px solid var(--gis-border); border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600;">Xem camera</button>` : ''}
-                            <button onclick="window.onManageDevice('${p.id}')" style="flex: 1; padding: 7px 10px; background-color: #144BB8; color: #fff; border: 1px solid #144BB8; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600;">Quản lý</button>
-                        </div>
-
-                        <div style="margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--gis-border);">
-                            <div style="font-size: 11px; color: var(--gis-muted); margin-bottom: 4px;">Sửa tọa độ (Lng, Lat):</div>
-                            <div style="display: flex; gap: 4px;">
-                                <input type="number" step="0.00001" id="lng-${p.id}" value="${coords[0].toFixed(5)}" style="width: 40%; font-size: 11px; background: transparent; color: inherit; border: 1px solid #64748b; border-radius: 3px; padding: 2px 4px;">
-                                <input type="number" step="0.00001" id="lat-${p.id}" value="${coords[1].toFixed(5)}" style="width: 40%; font-size: 11px; background: transparent; color: inherit; border: 1px solid #64748b; border-radius: 3px; padding: 2px 4px;">
-                                <button onclick="window.moveNodeToCoords('${p.id}', document.getElementById('lng-${p.id}').value, document.getElementById('lat-${p.id}').value)"
-                                        style="background: #6366f1; color: white; border: none; border-radius: 3px; cursor: pointer; flex: 1; font-size: 11px;">
-                                    Cập nhật
-                                </button>
-                            </div>
-                        </div>
-                    `;
-            container.innerHTML = html;
-        }
-
-        async function loadSensorDetailsForPopup(nodeId, isHub) {
-            try {
-                const loadingEl = document.getElementById(`sensors-loading-${nodeId}`);
-                const listEl = document.getElementById(`sensors-list-${nodeId}`);
-                if (loadingEl) loadingEl.style.display = 'none';
-                if (listEl) {
-                    const sensors = [
-                        { name: 'Nhiệt độ', type: 'Temperature', currentValue: 28.5, unit: '°C', warningThreshold: 40, criticalThreshold: 50 },
-                        { name: 'Độ ẩm', type: 'Humidity', currentValue: 75, unit: '%', warningThreshold: 85, criticalThreshold: 95 },
-                        { name: 'Khí độc H2S', type: 'Gas', currentValue: 12, unit: 'ppm', warningThreshold: 10, criticalThreshold: 20 }
-                    ];
-                    listEl.innerHTML = sensors.map(s => renderSensorItem(s)).join('');
-                }
-            } catch (err) { console.error('Failed details:', err); }
-        }
-
-        function renderSensorItem(s) {
-            const isWarning = s.currentValue >= s.warningThreshold;
-            const isCritical = s.currentValue >= s.criticalThreshold;
-            const sensorColor = isCritical ? '#FF5252' : (isWarning ? '#FFD166' : '#3FCF8E');
-            const tag = getSensorTag(s.type);
-            // Instrument tag (text) instead of a pictogram; tint encodes sensor identity, not severity.
-            const tagHtml = `<span style="display: inline-block; min-width: 34px; text-align: center; padding: 1px 5px; border: 1px solid var(--gis-border); border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; color: ${tag.color};">${tag.code}</span>`;
-            return `<div style="display: flex; justify-content: space-between; align-items: center; padding: 5px 8px; margin-bottom: 4px; background-color: var(--gis-input); border: 1px solid var(--gis-border); border-radius: 6px; font-size: 12px;"><div style="display: flex; align-items: center; gap: 8px;">${tagHtml}<span style="color: inherit;">${s.name}</span></div><div style="display: flex; align-items: center; gap: 4px;"><span style="font-weight: 600; font-variant-numeric: tabular-nums; color: ${sensorColor};">${s.currentValue?.toFixed(1) || 'N/A'}</span><span style="color: var(--gis-muted);">${s.unit}</span></div></div>`;
-        }
-
-        // Sensor identity colors match MonitoringSensor*Brush in Station/Styles/Colors.xaml.
-        function getSensorTag(type) {
-            const tags = {
-                'Temperature': { code: 'TEMP', color: '#FFB347' },
-                'Humidity': { code: 'HUM', color: '#22D3EE' },
-                'Vibration': { code: 'VIB', color: '#84CC16' },
-                'Pressure': { code: 'PRES', color: '#818CF8' },
-                'Gas': { code: 'GAS', color: '#2DD4BF' },
-                'Radar': { code: 'RAD', color: '#94A3B8' },
-                'SmokeFire': { code: 'FIRE', color: '#94A3B8' },
-                'WaterLevel': { code: 'LVL', color: '#94A3B8' },
-                'Motion': { code: 'MOT', color: '#94A3B8' }
-            };
-            return tags[type] || { code: 'SEN', color: '#94A3B8' };
-        }
-
-        window.onViewCamera = function (cameraId, nodeId) { sendMessage({ type: "viewcamera", cameraId: cameraId, nodeId: nodeId }); };
-        window.onManageDevice = function (nodeId) { sendMessage({ type: "managedevice", nodeId: nodeId }); };
-
-        // --- CẬP NHẬT TỌA ĐỘ BẰNG TAY TỪ POPUP ---
-        window.moveNodeToCoords = function (nodeId, newLng, newLat) {
-            if (!sensorsGeoJson || window.mapReadOnly) return;
-
-            const lng = parseFloat(newLng);
-            const lat = parseFloat(newLat);
-
-            if (!Number.isFinite(lng) || !Number.isFinite(lat) || Math.abs(lng) > 180 || Math.abs(lat) > 90) {
-                alert("Vui lòng nhập tọa độ hợp lệ!");
-                return;
-            }
-
-            const feature = sensorsGeoJson.features.find(f => f.properties.id === nodeId);
-            if (feature) {
-                feature.geometry.coordinates = [lng, lat];
-                map.getSource('sensors').setData(sensorsGeoJson);
-
-                // Cập nhật đường nối
-                updateRoutes();
-
-                sendMessage({
-                    type: "node-moved",
-                    nodeId: nodeId,
-                    lng: lng,
-                    lat: lat
-                });
-
-                const popups = document.getElementsByClassName('maplibregl-popup');
-                if (popups.length > 0) popups[0].remove();
-
-                map.flyTo({ center: [lng, lat], zoom: 16 });
-                console.log(`Đã cập nhật tọa độ nút ${nodeId} thành: ${lng}, ${lat}`);
-            }
-        };
 
         window.updateNode = function (node) {
             try {
