@@ -49,6 +49,7 @@ public sealed class AlertEngine : BackgroundService
 
 	// Bản ghi chưa từng ghi được vào CSDL: lần ghi sau phải Insert chứ không Update.
 	private readonly HashSet<Guid> _unsavedAlerts = new();
+	private readonly Dictionary<Guid, List<AlertEvidence>> _pendingEvidence = new();
 	private readonly HashSet<Guid> _unsavedIncidents = new();
 	private readonly SensorLevelTracker _levels;
 	private volatile AlertSnapshot _snapshot = AlertSnapshot.Empty;
@@ -140,6 +141,40 @@ public sealed class AlertEngine : BackgroundService
 		}
 	}
 
+	/// <summary>
+	/// Tạo bằng chứng từ tín hiệu cảm biến
+	/// và đưa vào danh sách chờ lưu.
+	/// </summary>
+	private void QueueSensorEvidence(
+		Alert alert,
+		SensorLevelChanged signal)
+	{
+		var evidence = new AlertEvidence
+		{
+			AlertId = alert.Id,
+
+			SensorId = signal.SensorId,
+			SensorKind = signal.Kind,
+			SensorOrdinal = signal.Ordinal,
+
+			Level = signal.Level,
+			Value = signal.Value,
+			Threshold = signal.Threshold,
+
+			ObservedAt = signal.At,
+			RecordedAt = _time.GetUtcNow()
+		};
+
+		if (!_pendingEvidence.TryGetValue(
+			alert.Id, out var entries))
+		{
+			entries = new List<AlertEvidence>();
+			_pendingEvidence[alert.Id] = entries;
+		}
+
+		entries.Add(evidence);
+	}
+
 	private async Task OnSensorLevelAsync(SensorLevelChanged e)
 	{
 		var key = SensorAlertPolicy.GetKey(e);
@@ -148,12 +183,22 @@ public sealed class AlertEngine : BackgroundService
 		// Cảm biến trở về trạng thái bình thường.
 		if (e.Level == ReadingLevel.Normal)
 		{
-			// Chỉ tự đóng đối với loại cảnh báo được phép.
-			// Cảnh báo an ninh vẫn được giữ lại.
-			if (active is not null &&
-				SensorAlertPolicy.CanAutoResolve(e.Kind))
+			if (active is not null)
 			{
-				await ResolveAsync(active, SystemActor);
+				// Lưu bằng chứng cảm biến trở lại bình thường.
+				QueueSensorEvidence(active, e);
+
+				if (SensorAlertPolicy.CanAutoResolve(e.Kind))
+				{
+					// Loại cảnh báo được phép tự đóng.
+					await ResolveAsync(active, SystemActor);
+				}
+				else
+				{
+					// Cảnh báo an ninh vẫn mở.
+					// Chỉ lưu thêm bằng chứng.
+					await PersistAsync([active], []);
+				}
 			}
 
 			return;
@@ -186,6 +231,8 @@ public sealed class AlertEngine : BackgroundService
 			{
 				active.UpdatedAt = e.At;
 			}
+			// Bổ sung bằng chứng vào cảnh báo đang mở.
+			QueueSensorEvidence(active, e);
 
 			await SaveAlertAsync(active, isNew: false);
 
@@ -222,6 +269,9 @@ public sealed class AlertEngine : BackgroundService
 		};
 
 		_activeByKey[key] = alert;
+
+		// Bổ sung bằng chứng đầu tiên.
+		QueueSensorEvidence(alert, e);
 
 		await SaveAlertAsync(alert, isNew: true);
 		await CorrelateAsync(alert);
@@ -421,6 +471,16 @@ public sealed class AlertEngine : BackgroundService
 				.Select(a => _openIncidents[a.IncidentId!.Value]))
 			.DistinctBy(i => i.Id)
 			.ToList();
+		// Lấy các bằng chứng thuộc những cảnh báo đang được lưu.
+		var pendingAlertIds = alerts
+			.Select(a => a.Id)
+			.Distinct()
+			.Where(id => _pendingEvidence.ContainsKey(id))
+			.ToList();
+
+		var evidenceEntries = pendingAlertIds
+			.SelectMany(id => _pendingEvidence[id])
+			.ToList();
 
 		try
 		{
@@ -450,7 +510,17 @@ public sealed class AlertEngine : BackgroundService
 				}
 			}
 
+			// Bổ sung bằng chứng vào cơ sở dữ liệu.
+			db.AlertEvidenceEntries.AddRange(evidenceEntries);
+
+			// Lưu cảnh báo, tình huống và bằng chứng.
 			await db.SaveChangesAsync();
+
+			// Chỉ xóa bằng chứng chờ khi đã lưu thành công.
+			foreach (var alertId in pendingAlertIds)
+			{
+				_pendingEvidence.Remove(alertId);
+			}
 			_unsavedIncidents.ExceptWith(allIncidents.Select(i => i.Id));
 			_unsavedAlerts.ExceptWith(alerts.Select(a => a.Id));
 		}

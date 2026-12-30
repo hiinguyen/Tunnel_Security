@@ -13,7 +13,8 @@ public class AppDbContext : DbContext
     public DbSet<Line> Lines => Set<Line>();
     public DbSet<DeviceIdentity> DeviceIdentities => Set<DeviceIdentity>();
     public DbSet<Alert> Alerts => Set<Alert>();
-    public DbSet<Incident> Incidents => Set<Incident>();
+	public DbSet<AlertEvidence> AlertEvidenceEntries => Set<AlertEvidence>();
+	public DbSet<Incident> Incidents => Set<Incident>();
 
     public DbSet<User> Users => Set<User>();
     public DbSet<Role> Roles => Set<Role>();
@@ -67,7 +68,33 @@ public class AppDbContext : DbContext
             e.HasOne<Incident>().WithMany().HasForeignKey(x => x.IncidentId).OnDelete(DeleteBehavior.SetNull);
         });
 
-        modelBuilder.Entity<Incident>(e =>
+		modelBuilder.Entity<AlertEvidence>(e =>
+		{
+			e.ToTable("AlertEvidence");
+
+			e.HasKey(x => x.Id);
+
+			e.Property(x => x.SensorId)
+				.HasMaxLength(128)
+				.IsRequired();
+
+			e.Property(x => x.SensorKind)
+				.HasMaxLength(32)
+				.IsRequired();
+
+			e.HasIndex(x => new
+			{
+				x.AlertId,
+				x.ObservedAt
+			});
+
+			e.HasOne<Alert>()
+				.WithMany()
+				.HasForeignKey(x => x.AlertId)
+				.OnDelete(DeleteBehavior.Restrict);
+		});
+
+		modelBuilder.Entity<Incident>(e =>
         {
             e.HasKey(x => x.Id);
             e.Property(x => x.NodeByteIds).HasMaxLength(1024);
