@@ -16,6 +16,15 @@ public sealed record SensorLevelChanged(
     string SensorId, string NodeId, int LineId, byte NodeByteId, string Kind, byte Ordinal,
     ReadingLevel Level, double Value, double? Threshold, DateTimeOffset At) : AlertEvent;
 
+/// <summary>Sự kiện hiện trường hoặc phát hiện Edge AI đã phân loại (xem <see cref="FieldEventClassifier"/>).</summary>
+public sealed record FieldEventRaised(
+    NodeEntry Node, string Rule, int? Code, string? SensorKind, byte? Ordinal, double? Value, string Message, DateTimeOffset At) : AlertEvent;
+
+/// <summary>Node bị xóa khỏi hệ thống: điều kiện của các cảnh báo tự đóng không còn ai theo dõi.</summary>
+public sealed record NodeRemoved(string NodeId) : AlertEvent;
+
+internal sealed record StoreRetryDue : AlertEvent;
+
 public sealed record LivenessChanged(HealthTransition Transition) : AlertEvent;
 
 internal sealed record OperatorRequest(Func<Task<object?>> Work, TaskCompletionSource<object?> Done) : AlertEvent;
@@ -29,11 +38,17 @@ public sealed record AlertSnapshot(IReadOnlyList<ActiveAlertInfo> Alerts, IReadO
     public static readonly AlertSnapshot Empty = new([], []);
 }
 
+/// <summary>Nơi nhận tín hiệu cảnh báo.</summary>
+public interface IAlertSink
+{
+    void Post(AlertEvent e);
+}
+
 /// <summary>
 /// Vòng đời cảnh báo và tình huống. Mọi sự kiện (từ cảm biến, sống/chết thiết bị, thao tác operator)
 /// đi qua một hàng đợi và được xử lý tuần tự bởi một luồng duy nhất, nên trạng thái trong bộ nhớ không cần khóa.
 /// </summary>
-public sealed class AlertEngine : BackgroundService
+public sealed class AlertEngine : BackgroundService, IAlertSink
 {
     public const string SystemActor = "system";
 
@@ -46,6 +61,12 @@ public sealed class AlertEngine : BackgroundService
     private readonly Dictionary<string, Alert> _activeByKey = new();
     private readonly Dictionary<Guid, Incident> _openIncidents = new();
     private readonly Dictionary<Guid, List<Guid>> _incidentAlerts = new();
+
+    private static readonly TimeSpan StoreRetryInterval = TimeSpan.FromSeconds(5);
+
+    // Thay đổi chưa nằm trong CSDL (ghi lỗi, hoặc chỉ là bộ đếm gộp): ghi lại định kỳ tới khi được.
+    private readonly Dictionary<Guid, Alert> _dirtyAlerts = new();
+    private readonly Dictionary<Guid, Incident> _dirtyIncidents = new();
 
     // Bản ghi chưa từng ghi được vào CSDL: lần ghi sau phải Insert chứ không Update.
     private readonly HashSet<Guid> _unsavedAlerts = new();
@@ -108,8 +129,18 @@ public sealed class AlertEngine : BackgroundService
         await base.StartAsync(cancellationToken);
     }
 
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        await base.StopAsync(cancellationToken);
+        if (ExecuteTask is { IsCompleted: true } && _dirtyAlerts.Count + _dirtyIncidents.Count > 0)
+        {
+            await PersistAsync([.. _dirtyAlerts.Values], [.. _dirtyIncidents.Values]);
+        }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        await using var retry = _time.CreateTimer(_ => Post(new StoreRetryDue()), null, StoreRetryInterval, StoreRetryInterval);
         await foreach (var e in _events.Reader.ReadAllAsync(stoppingToken))
         {
             try
@@ -118,6 +149,15 @@ public sealed class AlertEngine : BackgroundService
                 {
                     case SensorLevelChanged s:
                         await OnSensorLevelAsync(s);
+                        break;
+                    case FieldEventRaised f:
+                        await OnFieldEventAsync(f);
+                        break;
+                    case NodeRemoved n:
+                        await OnNodeRemovedAsync(n.NodeId);
+                        break;
+                    case StoreRetryDue when _dirtyAlerts.Count + _dirtyIncidents.Count > 0:
+                        await PersistAsync([.. _dirtyAlerts.Values], [.. _dirtyIncidents.Values]);
                         break;
                     case LivenessChanged l:
                         await OnLivenessAsync(l.Transition);
@@ -142,12 +182,13 @@ public sealed class AlertEngine : BackgroundService
 
     private async Task OnSensorLevelAsync(SensorLevelChanged e)
     {
-        var key = DeviceIds.SensorAlertKey(e.SensorId);
-        _activeByKey.TryGetValue(key, out var active);
+        var isSecurity = e.Kind == AlertRules.RadarKind;
+        var key = isSecurity ? DeviceIds.SecurityAlertKey(e.NodeId) : DeviceIds.SensorAlertKey(e.SensorId);
 
         if (e.Level == ReadingLevel.Normal)
         {
-            if (active is not null)
+            // Đối tượng rời vùng radar không có nghĩa là hết sự việc: An ninh chỉ người trực đóng (Tệp 02 Mục 2.4).
+            if (!isSecurity && _activeByKey.TryGetValue(key, out var active))
             {
                 await ResolveAsync(active, SystemActor);
             }
@@ -156,27 +197,13 @@ public sealed class AlertEngine : BackgroundService
         }
 
         var severity = e.Level == ReadingLevel.Critical ? AlertSeverity.Critical : AlertSeverity.High;
-        var message = SensorMessage(e);
-
-        if (active is not null)
+        if (!isSecurity && _activeByKey.TryGetValue(key, out var current) && severity <= current.Severity)
         {
-            // Cảnh báo chỉ tăng mức, giữ mức cao nhất đã gặp đến khi cảm biến trở về bình thường.
-            if (severity <= active.Severity)
-            {
-                return;
-            }
-
-            active.Severity = severity;
-            active.Value = e.Value;
-            active.Threshold = e.Threshold;
-            active.Message = message;
-            active.UpdatedAt = e.At;
-            await SaveAlertAsync(active, isNew: false);
-            await CorrelateAsync(active);
+            // Mức môi trường hạ từ Critical xuống High không phải là lần phát hiện mới.
             return;
         }
 
-        var alert = new Alert
+        await RaiseAsync(new Alert
         {
             Key = key,
             Rule = $"{e.Kind}_threshold",
@@ -189,13 +216,87 @@ public sealed class AlertEngine : BackgroundService
             SensorOrdinal = e.Ordinal,
             Value = e.Value,
             Threshold = e.Threshold,
-            Message = message,
+            Message = SensorMessage(e),
             CreatedAt = e.At,
             UpdatedAt = e.At
-        };
-        _activeByKey[key] = alert;
-        await SaveAlertAsync(alert, isNew: true);
+        });
+    }
+
+    private Task OnFieldEventAsync(FieldEventRaised e)
+    {
+        var (line, nodeByteId, nodeId, _) = e.Node;
+        var isUnclassified = e.Rule == AlertRules.Unclassified;
+        return RaiseAsync(new Alert
+        {
+            Key = isUnclassified ? DeviceIds.EventAlertKey(nodeId, e.Code) : DeviceIds.SecurityAlertKey(nodeId),
+            Rule = e.Rule,
+            Severity = isUnclassified ? AlertSeverity.High : AlertSeverity.Critical,
+            LineId = line,
+            NodeByteId = nodeByteId,
+            NodeId = nodeId,
+            SensorId = e is { SensorKind: { } kind, Ordinal: { } ordinal } ? DeviceIds.Sensor(line, nodeByteId, kind, ordinal) : null,
+            SensorKind = e.SensorKind,
+            SensorOrdinal = e.Ordinal,
+            Value = e.Value,
+            Message = e.Message,
+            CreatedAt = e.At,
+            UpdatedAt = e.At
+        });
+    }
+
+    /// <summary>Mở cảnh báo mới, hoặc gộp tín hiệu vào cảnh báo đang mở cùng khóa.</summary>
+    private async Task RaiseAsync(Alert signal)
+    {
+        if (!_activeByKey.TryGetValue(signal.Key, out var active))
+        {
+            _activeByKey[signal.Key] = signal;
+            await SaveAlertAsync(signal, isNew: true);
+            await CorrelateAsync(signal);
+            return;
+        }
+
+        active.Occurrences++;
+        active.UpdatedAt = signal.UpdatedAt;
+        if (signal.Severity <= active.Severity)
+        {
+            // Không báo lại cho người trực; bộ đếm được ghi ở lần ghi định kỳ để tín hiệu dồn dập không dội vào CSDL.
+            _dirtyAlerts[active.Id] = active;
+            await ReopenIncidentAsync(active);
+            return;
+        }
+
+        // Cảnh báo chỉ tăng mức, giữ mức cao nhất đã gặp cho tới khi đóng.
+        active.Severity = signal.Severity;
+        active.Value = signal.Value;
+        active.Threshold = signal.Threshold;
+        active.Message = signal.Message;
+        await SaveAlertAsync(active, isNew: false);
+        await ReopenIncidentAsync(active);
+        await CorrelateAsync(active);
+    }
+
+    /// <summary>
+    /// Sự việc đã đóng mà cảnh báo an ninh của nó còn mở: tín hiệu mới là một sự việc mới, nếu không lần xâm nhập sau sẽ bị gộp
+    /// vào cảnh báo cũ mà không ai được báo.
+    /// </summary>
+    private async Task ReopenIncidentAsync(Alert alert)
+    {
+        if (!AlertRules.IsSecurity(alert) || alert.IncidentId is not { } previous || _openIncidents.ContainsKey(previous))
+        {
+            return;
+        }
+
+        alert.IncidentId = null;
         await CorrelateAsync(alert);
+        alert.IncidentId ??= previous;
+    }
+
+    private async Task OnNodeRemovedAsync(string nodeId)
+    {
+        foreach (var alert in _activeByKey.Values.Where(a => a.NodeId == nodeId && !AlertRules.IsSecurity(a)).ToList())
+        {
+            await ResolveAsync(alert, SystemActor);
+        }
     }
 
     private async Task OnLivenessAsync(HealthTransition t)
@@ -277,7 +378,7 @@ public sealed class AlertEngine : BackgroundService
             member.IncidentId = incident.Id;
             nodes.Add(member.NodeByteId!.Value);
             incident.Severity = (AlertSeverity)Math.Max((int)incident.Severity, (int)member.Severity);
-            incident.Type = (IncidentType)Math.Max((int)incident.Type, (int)IncidentCorrelator.TypeOf(member.SensorKind));
+            incident.Type = (IncidentType)Math.Max((int)incident.Type, (int)IncidentCorrelator.TypeOf(member));
         }
 
         incident.NodeByteIds = IncidentCorrelator.FormatNodes(nodes);
@@ -357,13 +458,25 @@ public sealed class AlertEngine : BackgroundService
         alert.ResolvedBy = actor;
         alert.UpdatedAt = alert.ResolvedAt.Value;
         _activeByKey.Remove(alert.Key);
-        if (actor != SystemActor && alert.SensorId is not null)
+        if (actor != SystemActor)
         {
             // Operator đóng tay khi cảm biến có thể vẫn vượt ngưỡng: quên mức đã lọc để lần đo sau báo lại.
-            _levels.Reset(alert.SensorId);
+            ForgetLevels(alert);
         }
 
         await SaveAlertAsync(alert, isNew: false);
+    }
+
+    private void ForgetLevels(Alert alert)
+    {
+        if (AlertRules.IsSecurity(alert) && alert.NodeId is not null)
+        {
+            _levels.ResetAll($"{alert.NodeId}-{AlertRules.RadarKind}-"); // Cảnh báo an ninh gộp mọi radar của node.
+        }
+        else if (alert.SensorId is not null)
+        {
+            _levels.Reset(alert.SensorId);
+        }
     }
 
     private async Task SaveAlertAsync(Alert alert, bool isNew)
@@ -382,14 +495,14 @@ public sealed class AlertEngine : BackgroundService
 
     /// <summary>
     /// Ghi CSDL nhưng không để lỗi CSDL chặn việc báo cho Station và Center: trạng thái trong bộ nhớ là nguồn đúng,
-    /// bản ghi chưa ghi được sẽ được ghi lại (Insert) ở lần thay đổi sau.
+    /// bản ghi chưa ghi được nằm trong danh sách ghi lại, thử lại mỗi <see cref="StoreRetryInterval"/>.
     /// </summary>
     private async Task PersistAsync(IReadOnlyList<Alert> alerts, IReadOnlyList<Incident> incidents)
     {
         // Cảnh báo trỏ tới tình huống chưa ghi được thì phải ghi kèm tình huống đó, nếu không vi phạm khóa ngoại.
         var allIncidents = incidents
-            .Concat(alerts.Where(a => a.IncidentId is { } id && _unsavedIncidents.Contains(id) && _openIncidents.ContainsKey(id))
-                .Select(a => _openIncidents[a.IncidentId!.Value]))
+            .Concat(alerts.Where(a => a.IncidentId is { } id && _unsavedIncidents.Contains(id))
+                .Select(a => FindIncident(a.IncidentId!.Value)).OfType<Incident>())
             .DistinctBy(i => i.Id)
             .ToList();
 
@@ -424,13 +537,35 @@ public sealed class AlertEngine : BackgroundService
             await db.SaveChangesAsync();
             _unsavedIncidents.ExceptWith(allIncidents.Select(i => i.Id));
             _unsavedAlerts.ExceptWith(alerts.Select(a => a.Id));
+            foreach (var alert in alerts)
+            {
+                _dirtyAlerts.Remove(alert.Id);
+            }
+
+            foreach (var incident in allIncidents)
+            {
+                _dirtyIncidents.Remove(incident.Id);
+            }
         }
         catch (Exception ex)
         {
-            _logger.LogError("[Alerts] Failed to persist {Alerts} alert(s) / {Incidents} incident(s), will retry on next change: {Message}",
-                alerts.Count, allIncidents.Count, ex.Message);
+            foreach (var alert in alerts)
+            {
+                _dirtyAlerts[alert.Id] = alert;
+            }
+
+            foreach (var incident in allIncidents)
+            {
+                _dirtyIncidents[incident.Id] = incident;
+            }
+
+            _logger.LogError("[Alerts] Failed to persist {Alerts} alert(s) / {Incidents} incident(s), will retry: {Message}",
+                alerts.Count, allIncidents.Count, ex.GetBaseException().Message);
         }
     }
+
+    private Incident? FindIncident(Guid id) =>
+        _openIncidents.TryGetValue(id, out var open) ? open : _dirtyIncidents.GetValueOrDefault(id);
 
     private async Task PublishIncidentAsync(Incident incident)
     {

@@ -35,6 +35,10 @@ sequenceDiagram
 ### Ghi chú
 - Kết nối MQTT tự kết nối lại; mỗi lần kết nối, `DynamicSecurityClient` bảo đảm quyền của backend và tài khoản cấp phát trước khi subscribe.
 - Callback nhận chỉ xếp hàng, nên handler có thể chờ phản hồi broker mà không tự khóa vòng nhận.
+- `ReadingWriter` không bỏ lô khi CSDL lỗi: giữ lô đang ghi, thử lại giãn dần tới 30 giây, dữ liệu mới dồn trong RAM (`ReadingWriter:Capacity`, mặc định 500.000 dòng).
+  Chỉ mất dữ liệu khi hàng đợi đầy (bỏ bản cũ nhất), khi CSDL từ chối chính dòng đó, hoặc khi tiến trình dừng lúc CSDL còn chết; cả ba đều có bộ đếm và log.
+- `TimeSeries:Enabled` bật sẵn trong `appsettings.json`, nên bắt buộc có `ConnectionStrings:TimeSeries`.
+- Ở hợp đồng V1, gói lạ (`raw`) lưu vào bảng `RawPackets`, giữ `RawPackets:RetentionDays` ngày (mặc định 7), đọc bằng `GET /api/raw-packets`.
 - Không còn ghi CSDL cho từng bản tin; dữ liệu và realtime tách rời, CSDL chậm không làm chậm Station.
 
 ---
@@ -46,6 +50,13 @@ sequenceDiagram
 - `CameraIngestMiddleware` — nhận frame từ Node tại `/ws/camera/{cameraId}/ingest`
 - `CameraViewMiddleware` — đăng ký Station làm viewer tại `/ws/camera/{cameraId}/view`
 - Cả 2 middleware match route bằng `StartsWith` / `EndsWith` thủ công (không dùng route template/Regex), đăng ký sau `app.UseWebSockets()`
+
+### Xác thực
+- Đẩy hình (`/ingest`): header `X-Camera-Key` khớp `Camera:IngestKey`, hoặc người dùng có quyền quản lý thiết bị.
+- Xem hình (`/view`): người dùng đã đăng nhập; trình duyệt không đặt được header nên token đi trong query `access_token`.
+- Không đạt thì trả 401 trước khi mở WebSocket.
+- Cùng một khóa phải đặt ở ba nơi: BackendV2 `Camera:IngestKey`, LineGateway `CameraIngestKey`, và biến `CAMERA_INGEST_KEY` của Pi hoặc CameraPublisherSim.
+- `Camera:IngestKey` để trống thì không thiết bị nào đẩy được hình.
 
 ### Sequence diagram
 

@@ -27,6 +27,7 @@ public static class GatewayServiceCollectionExtensions
         services.Configure<GatewayOptions>(configuration.GetSection(GatewayOptions.Section));
         services.Configure<StationOptions>(configuration.GetSection(StationOptions.Section));
         services.Configure<ReadingWriterOptions>(configuration.GetSection(ReadingWriterOptions.Section));
+        services.Configure<RawPacketOptions>(configuration.GetSection(RawPacketOptions.Section));
         services.Configure<SimulationOptions>(configuration.GetSection(SimulationOptions.Section));
 
         services.TryAddSingleton(TimeProvider.System);
@@ -37,21 +38,31 @@ public static class GatewayServiceCollectionExtensions
         services.AddSingleton<SensorIngestion>();
         services.AddSingleton<IMeasurementIngestion>(sp => sp.GetRequiredService<SensorIngestion>());
         services.AddSingleton<CommandDispatcher>();
+        services.AddSingleton<CommandJournal>();
+        services.AddSingleton<ICommandJournal>(sp => sp.GetRequiredService<CommandJournal>());
         services.AddSingleton<CommandService>();
         services.AddSingleton<ICommandStateSink>(sp => sp.GetRequiredService<CommandService>());
         services.AddSingleton<IngressCounters>();
         services.AddSingleton<DynamicSecurityClient>();
         services.AddSingleton<DeviceKeyStore>();
         services.AddSingleton<GatewayProvisioningService>();
+        services.AddSingleton<NodeAllocator>();
         services.AddSingleton<NodeJoinService>();
+        services.AddSingleton<RegistryPublisher>();
+        services.AddSingleton<IRegistrySink>(sp => sp.GetRequiredService<RegistryPublisher>());
+        services.AddSingleton<NodeLifecycleService>();
         services.AddSingleton<GatewayMessageRouter>();
         services.AddSingleton<ILegacyMessageHandler>(sp => sp.GetRequiredService<GatewayMessageRouter>());
         AddContractHandler(services, configuration);
 
         services.AddSingleton<SensorCatalog>();
+        services.AddSingleton<TimeSeriesSchema>();
         services.AddSingleton<ReadingWriter>();
+        services.AddSingleton<RawPacketWriter>();
+        services.AddSingleton<IRawPacketSink>(sp => sp.GetRequiredService<RawPacketWriter>());
         services.AddSingleton<UplinkPublisher>();
         services.AddSingleton<AlertEngine>();
+        services.AddSingleton<IAlertSink>(sp => sp.GetRequiredService<AlertEngine>());
         services.AddSingleton<DeviceHealthService>();
         services.AddSingleton<IGatewayHealth>(sp => sp.GetRequiredService<DeviceHealthService>());
         services.AddSingleton(sp =>
@@ -60,6 +71,11 @@ public static class GatewayServiceCollectionExtensions
             // DynamicSecurityClient cần IMqttPublisher (chính connection này), nên chỉ resolve khi đã kết nối,
             // không resolve trong factory, nếu không DI sẽ đệ quy vô hạn.
             connection.OnConnected(ct => sp.GetRequiredService<DynamicSecurityClient>().OnConnectedAsync(connection, ct));
+            if (sp.GetRequiredService<IOptions<ContractOptions>>().Value.IsV1)
+            {
+                connection.OnConnected(ct => sp.GetRequiredService<RegistryPublisher>().OnBrokerConnectedAsync(ct));
+            }
+
             connection.HandleInline(MqttConnectionService.DynSecResponseTopic,
                 payload => sp.GetRequiredService<DynamicSecurityClient>().OnResponse(payload));
             return connection;
@@ -81,7 +97,8 @@ public static class GatewayServiceCollectionExtensions
 
     /// <summary>
     /// Chọn bộ xử lý bản tin theo <c>Contract:Mode</c>. Legacy và Dual (ở Station Dual giống Legacy) giữ router cây <c>ts/</c> cũ,
-    /// không thêm dịch vụ nền nào. Chỉ V1 mới dùng <see cref="GatewayIngress"/>, bộ đếm có báo cáo định kỳ, và bắt mã trạm hợp lệ
+    /// không thêm dịch vụ nền nào. Chỉ V1 mới dùng <see cref="GatewayIngress"/>, bộ đếm có báo cáo định kỳ, sổ lệnh, lưu gói lạ,
+    /// danh sách đã duyệt, và bắt mã trạm hợp lệ
     /// ngay lúc khởi động (mã trạm nằm trong topic nên mã sai làm hỏng cả cây).
     /// </summary>
     private static void AddContractHandler(IServiceCollection services, IConfiguration configuration)
@@ -101,6 +118,9 @@ public static class GatewayServiceCollectionExtensions
         services.AddSingleton<IMqttMessageHandler, GatewayIngress>();
         services.AddSingleton<IngressCountersReporter>();
         services.AddHostedService(sp => sp.GetRequiredService<IngressCountersReporter>());
+        services.AddHostedService(sp => sp.GetRequiredService<CommandJournal>());
+        services.AddHostedService(sp => sp.GetRequiredService<RawPacketWriter>());
+        services.AddHostedService(sp => sp.GetRequiredService<RegistryPublisher>());
     }
 
     private sealed class TopologyLoader(TopologyCache topology, IServiceScopeFactory scopeFactory, ILogger<TopologyLoader> logger)

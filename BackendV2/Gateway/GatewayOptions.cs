@@ -111,9 +111,21 @@ public sealed class ReadingWriterOptions
 {
     public const string Section = "ReadingWriter";
 
-    public int Capacity { get; set; } = 50_000;
+    /// <summary>
+    /// Số dòng tối đa chờ trong RAM khi CSDL lỗi, đầy thì bỏ bản cũ nhất. 500 000 dòng là khoảng 16 phút ở 500 số đo mỗi giây.
+    /// </summary>
+    public int Capacity { get; set; } = 500_000;
     public int BatchSize { get; set; } = 1_000;
     public int FlushIntervalMs { get; set; } = 500;
+}
+
+/// <summary>Lưu gói lạ (section "RawPackets").</summary>
+public sealed class RawPacketOptions
+{
+    public const string Section = "RawPackets";
+
+    public int Capacity { get; set; } = 10_000;
+    public int RetentionDays { get; set; } = 7;
 }
 
 /// <summary>

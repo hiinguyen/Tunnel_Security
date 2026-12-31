@@ -159,7 +159,7 @@ public sealed class ClipCaptureService : BackgroundService
     {
         using var scope = _scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await db.Cameras.AsNoTracking().OrderBy(c => c.Id).Select(c => c.Id).ToListAsync(ct);
+        return await db.Cameras.AsNoTracking().Where(c => db.Nodes.Any(n => n.Id == c.NodeId)).OrderBy(c => c.Id).Select(c => c.Id).ToListAsync(ct);
     }
 
     private async Task<ClipCaptureResult> CaptureOneAsync(string cameraId, ClipSettings settings, CancellationToken ct)

@@ -19,7 +19,10 @@
     { "op": "node.reset", "blk": "nh", "kind": "cmd", "gsan": 165 },
     { "op": "node.control", "blk": "nh", "kind": "cmd", "gsan": 166 },
     { "op": "config.read", "blk": "nh", "kind": "cmd", "gsan": 162 },
-    { "op": "config.write", "blk": "nh", "kind": "cfg", "gsan": 163 }
+    { "op": "config.write", "blk": "nh", "kind": "cfg", "gsan": 163 },
+    { "op": "power.cycle", "blk": "gw", "kind": "cmd", "gsan": 0 },
+    { "op": "power.on", "blk": "gw", "kind": "cmd", "gsan": 0 },
+    { "op": "power.off", "blk": "gw", "kind": "cmd", "gsan": 0 }
   ],
   "params": [
     { "code": 10, "name": "sample_interval_ms", "blk": "nh", "min": 100, "max": 3600000, "rw": true },

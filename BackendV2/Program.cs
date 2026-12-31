@@ -8,13 +8,20 @@ using BackendV2.Clips;
 using BackendV2.Gateway;
 using BackendV2.Models;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 
-var builder = WebApplication.CreateBuilder(args);
+// Dịch vụ Windows khởi động ở C:\Windows\System32, nên cấu hình và dữ liệu phải tính từ thư mục cài đặt.
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    ContentRootPath = WindowsServiceHelpers.IsWindowsService() ? AppContext.BaseDirectory : null
+});
+builder.Services.AddWindowsService(options => options.ServiceName = "TunnelSecurityBackend");
 
 // Add services to the container.
 
@@ -53,15 +60,16 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret))
         };
 
-        // SignalR WebSocket connections can't set an Authorization header, so accept
-        // the access token via query string for the hub path.
+        // Browser WebSockets (SignalR, camera viewers) can't set an Authorization header, so accept
+        // the access token via query string on those paths only.
         options.Events = new JwtBearerEvents
         {
             OnMessageReceived = context =>
             {
                 var accessToken = context.Request.Query["access_token"];
+                var path = context.HttpContext.Request.Path;
                 if (!string.IsNullOrEmpty(accessToken) &&
-                    context.HttpContext.Request.Path.StartsWithSegments("/hubs/sensors"))
+                    (path.StartsWithSegments("/hubs/sensors") || path.StartsWithSegments(CameraAccess.PathPrefix)))
                 {
                     context.Token = accessToken;
                 }
@@ -76,11 +84,11 @@ builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 
 // ── TimescaleDB / PostgreSQL (time-series Readings) ───────────────────────────
-// Enabled by TimeSeries:Enabled flag. App starts fine without TimescaleDB running;
-// Reading writes gracefully degrade.
+// App starts fine while the database is down: ReadingWriter keeps readings in memory and stores them when it is back.
 if (builder.Configuration.GetValue<bool>("TimeSeries:Enabled"))
 {
-    var tsConnStr = builder.Configuration.GetConnectionString("TimeSeries")!;
+    var tsConnStr = builder.Configuration.GetConnectionString("TimeSeries")
+        ?? throw new InvalidOperationException("ConnectionStrings:TimeSeries is not configured (or set TimeSeries:Enabled to false).");
     builder.Services.AddDbContext<TimeSeriesDbContext>(options =>
     {
         if (useSqlite) options.UseSqlite(tsConnStr);
@@ -102,6 +110,8 @@ if (OperatingSystem.IsWindows())
 
 builder.Services.AddGateway(builder.Configuration);
 
+builder.Services.Configure<CameraOptions>(builder.Configuration.GetSection(CameraOptions.Section));
+builder.Services.AddSingleton<CameraAccess>();
 builder.Services.AddSingleton<CameraRelayRegistry>();
 builder.Services.AddClipCapture(builder.Configuration, builder.Environment.ContentRootPath);
 
@@ -116,26 +126,23 @@ using (var scope = app.Services.CreateScope())
         var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
         try
         {
-            await TimescaleInitializer.InitializeAsync(ts, logger);
+            await scope.ServiceProvider.GetRequiredService<TimeSeriesSchema>().EnsureReadyAsync(ts);
         }
         catch (Exception ex)
         {
-            logger.LogWarning("[Startup] TimescaleDB initialization failed: {Msg} — " +
-                              "time-series writes will be skipped", ex.Message);
+            logger.LogWarning("[Startup] TimescaleDB initialization failed: {Msg}; " +
+                              "readings are kept in memory until the database is back", ex.Message);
         }
     }
 }
 
-// Môi trường thật không được chạy với mật khẩu MQTT mặc định của docker-compose/appsettings.Development.
 if (!app.Environment.IsDevelopment())
 {
-    var mqtt = app.Services.GetRequiredService<IOptions<MqttOptions>>().Value;
-    static bool IsWeak(string? secret) => string.IsNullOrEmpty(secret) || secret.Length < 12 || secret.StartsWith("dev-", StringComparison.Ordinal);
-    if (mqtt.DynamicSecurity.Enabled && (IsWeak(mqtt.Password) || IsWeak(mqtt.DynamicSecurity.ProvisioningPassword)))
-    {
-        throw new InvalidOperationException(
-            "Mqtt:Password and Mqtt:DynamicSecurity:ProvisioningPassword must be set to strong (12+ chars, non-default) values outside Development");
-    }
+    StartupSecrets.Validate(
+        app.Services.GetRequiredService<IOptions<MqttOptions>>().Value,
+        app.Services.GetRequiredService<IOptions<CameraOptions>>().Value,
+        jwtSecret,
+        app.Configuration["Auth:BootstrapAdminPassword"]);
 }
 
 // Auth — seed standard roles/permissions and bootstrap the initial admin user
@@ -146,6 +153,17 @@ using (var scope = app.Services.CreateScope())
     {
         // SQLite không dùng migration của SQL Server; tạo schema trực tiếp từ model ở lần chạy đầu.
         await db.Database.EnsureCreatedAsync();
+        await SqliteSchemaUpgrader.UpgradeAsync(db, scope.ServiceProvider.GetRequiredService<ILogger<Program>>());
+    }
+    else if (app.Configuration.GetValue<bool>("Database:AutoMigrate"))
+    {
+        await db.Database.MigrateAsync();
+    }
+    else if ((await db.Database.GetPendingMigrationsAsync()).ToList() is { Count: > 0 } pending)
+    {
+        throw new InvalidOperationException(
+            $"Database schema is out of date, pending migrations: {string.Join(", ", pending)}. " +
+            "Run 'dotnet ef database update' in BackendV2, or start once with Database:AutoMigrate=true");
     }
     var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
     await AuthSeeder.SeedAsync(db, passwordHasher, app.Configuration);

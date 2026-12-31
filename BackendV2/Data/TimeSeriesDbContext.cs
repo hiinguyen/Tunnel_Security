@@ -14,9 +14,19 @@ public class TimeSeriesDbContext : DbContext
     public TimeSeriesDbContext(DbContextOptions<TimeSeriesDbContext> options) : base(options) { }
 
     public DbSet<Reading> Readings => Set<Reading>();
+    public DbSet<RawPacket> RawPackets => Set<RawPacket>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<RawPacket>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedOnAdd();
+            e.Property(x => x.Reason).HasMaxLength(32);
+            e.HasIndex(x => x.ReceivedAt);
+            e.HasIndex(x => new { x.LineId, x.Node, x.ReceivedAt });
+        });
+
         if (Database.IsSqlite())
         {
             // Bản máy đơn: SQLite, khóa đơn Id tự tăng (không có hypertable nên không cần khóa ghép theo Timestamp).

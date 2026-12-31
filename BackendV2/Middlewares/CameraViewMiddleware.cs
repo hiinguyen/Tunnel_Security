@@ -1,4 +1,5 @@
 using System.Net.WebSockets;
+using BackendV2.Auth;
 using BackendV2.Services;
 
 namespace BackendV2.Middlewares
@@ -7,11 +8,13 @@ namespace BackendV2.Middlewares
     {
         private readonly RequestDelegate _next;
         private readonly CameraRelayRegistry _registry;
+        private readonly CameraAccess _access;
 
-        public CameraViewMiddleware(RequestDelegate next, CameraRelayRegistry registry)
+        public CameraViewMiddleware(RequestDelegate next, CameraRelayRegistry registry, CameraAccess access)
         {
             _next = next;
             _registry = registry;
+            _access = access;
         }
 
         public async Task InvokeAsync(HttpContext context)
@@ -26,6 +29,12 @@ namespace BackendV2.Middlewares
             if (!isViewRequest)
             {
                 await _next(context);
+                return;
+            }
+
+            if (!_access.CanView(context))
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
             }
 

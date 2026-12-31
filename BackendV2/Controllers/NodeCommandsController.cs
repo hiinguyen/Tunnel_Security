@@ -20,6 +20,20 @@ public sealed record ControlRequest(
     [property: JsonConverter(typeof(JsonStringEnumConverter))] NodePowerState? PowerMode,
     IReadOnlyList<ActuatorCommand>? Actuators);
 
+/// <summary>Lệnh kênh nguồn của một Node tại Gateway.</summary>
+public enum NodePowerAction
+{
+    /// <summary>Ngắt rồi tự cấp lại.</summary>
+    Cycle,
+    On,
+
+    /// <summary>Ngắt hẳn: Node ngừng giám sát cho tới khi có lệnh cấp lại, nên chỉ quản trị viên được dùng.</summary>
+    Off
+}
+
+public sealed record NodePowerRequest(
+    [Required] [property: JsonConverter(typeof(JsonStringEnumConverter))] NodePowerAction? Action);
+
 public sealed record WriteConfigRequest([Range(100, 3_600_000)] uint? SampleIntervalMs, byte? NodeType);
 
 public sealed record CommandResultView(string Status, int Attempts, string? Result, object? Data = null);
@@ -55,6 +69,8 @@ internal sealed record V1Command(string Op, string Kind, JsonObject? Args);
 [Authorize(Policy = Policies.DeviceManagement)]
 public class NodeCommandsController : ControllerBase
 {
+    private const ushort GatewayItself = 0;
+
     private readonly CommandDispatcher _commands;
     private readonly CommandService _v1Commands;
     private readonly bool _isV1;
@@ -141,6 +157,40 @@ public class NodeCommandsController : ControllerBase
             new V1Command("config.write", UsmsValues.KindConfig, ConfigArgs(request)), ct);
     }
 
+    /// <summary>
+    /// Lệnh nguồn Node (Phụ lục A Mục 8.1): nhắm tới kênh nguồn tại Gateway nên chỉ cần Node đã duyệt và Gateway đang nối, Node không
+    /// cần còn sống. Gateway chưa có kênh nguồn trả REJECTED/UNSUPPORTED, kết quả là 409 "chưa thực hiện".
+    /// </summary>
+    [HttpPost("power")]
+    public async Task<IActionResult> Power(int lineId, int nodeId, NodePowerRequest request, CancellationToken ct)
+    {
+        var action = request.Action!.Value;
+        if (!Enum.IsDefined(action))
+        {
+            return BadRequest(new { message = "Unknown power action" });
+        }
+
+        if (action == NodePowerAction.Off && !User.HasPermission(Policies.SystemAdministration))
+        {
+            return Forbid();
+        }
+
+        if (!_isV1)
+        {
+            return Conflict(new { message = "Power commands need Contract:Mode = V1" });
+        }
+
+        if (!_topology.IsActiveLine(lineId) || nodeId is < 1 or > 254 || !_topology.TryGetNode(lineId, (byte)nodeId, out var node))
+        {
+            return NotFound(new { message = $"Node {nodeId} on line {lineId} not found" });
+        }
+
+        var op = $"power.{action.ToString().ToLowerInvariant()}";
+        _db.Audit(User, op, "Node", node.NodeId);
+        await _db.SaveChangesAsync(ct);
+        return await SendOneV1Async(lineId, GatewayItself, new V1Command(op, UsmsValues.KindCommand, new JsonObject { ["target"] = nodeId }), ct);
+    }
+
     private async Task<IActionResult> SendAsync(
         int lineId, int nodeId, NodeCommand command, byte[] payload, bool allowBroadcast, string? auditAction, object? auditValue,
         V1Command v1, CancellationToken ct)
@@ -200,7 +250,12 @@ public class NodeCommandsController : ControllerBase
             return tickets.Count > 0 && sent.Count == 0 ? StatusCode(StatusCodes.Status503ServiceUnavailable, view) : Ok(view);
         }
 
-        var ticket = await _v1Commands.SendAsync(lineId, (ushort)nodeId, command.Op, command.Kind, command.Args, ct);
+        return await SendOneV1Async(lineId, (ushort)nodeId, command, ct);
+    }
+
+    private async Task<IActionResult> SendOneV1Async(int lineId, ushort node, V1Command command, CancellationToken ct)
+    {
+        var ticket = await _v1Commands.SendAsync(lineId, node, command.Op, command.Kind, command.Args, ct);
         var snapshot = await ticket.Completion.WaitAsync(ct);
         var result = CommandResultV1View.From(snapshot);
 

@@ -592,7 +592,7 @@ Trong code, `GatewayIngestionService` là `MqttConnectionService` + `GatewayMess
 | Uplink lên Center | `BackendV2/Gateway/Uplink/` | Đã có |
 | SignalR theo phạm vi | `BackendV2/Hubs/SensorHub.cs`, `BackendV2/Gateway/Realtime/` | Đã có |
 | Relay camera + khung YOLO tới người xem | `BackendV2/Middlewares/Camera*Middleware.cs`, `BackendV2/Services/CameraRelayRegistry.cs` | Đã có |
-| `CameraSessionManager` (start/stop theo người xem, giới hạn luồng), xác thực camera ingest | | Chưa làm (camera theo yêu cầu) |
+| `CameraSessionManager` (start/stop theo người xem, giới hạn luồng) | | Chưa làm (camera theo yêu cầu) |
 | NM (gateway tuyến): phiên GSAN, MQTT lên PC, nhận video | `LineGateway/` | Đã có |
 | Agent trên node (Pi): GSAN, radar, camera | `NodeAgent/` | Đã có |
 | Station: cây Tuyến → Node, màn hình duyệt | | Chưa làm (cần Windows để build WinUI) |
@@ -607,13 +607,18 @@ API REST mới (đều cần JWT):
 | `GET /api/provisioning/gateways/pending`, `POST .../{hwId}/approve`, `POST .../{hwId}/reject` | Duyệt NM mới |
 | `GET/POST /api/provisioning/devices`, `DELETE /api/provisioning/devices/{id}`, `GET /api/provisioning/devices/pending` | Khai báo, thu hồi thiết bị node |
 | `POST /api/lines/{k}/nodes/{n}/commands/reset`, `.../control`, `GET/PUT .../config` | Lệnh A5, A6, A2, A3 |
+| `POST /api/lines/{k}/nodes/{n}/commands/power` | Lệnh nguồn `Cycle`, `On`, `Off` tại Gateway (chỉ hợp đồng V1; `Off` cần quyền quản trị hệ thống) |
+| `GET /api/commands/{id}` | Kết quả một lệnh V1, kể cả lệnh trước lần khởi động lại |
+| `GET /api/registrations`, `POST .../{id}/approve`, `.../reject`, `.../revoke` | Gia nhập theo danh sách đã duyệt (V1) |
+| `GET /api/registrations/lines`, `POST .../lines/{k}/confirm` | Mức áp danh sách ở từng tuyến, xác nhận lại sau khi phục hồi CSDL |
+| `GET /api/raw-packets` | Gói lạ đã lưu |
 | `GET /api/alerts`, `POST /api/alerts/{id}/acknowledge`, `.../resolve` | Cảnh báo |
 | `GET /api/incidents`, `POST /api/incidents/{id}/handle`, `.../close` | Tình huống |
 | `GET /api/Reading?sensorId=&nodeId=&lineId=&from=&to=&limit=` | Dữ liệu đo, mới nhất trước, tối đa 5.000 dòng |
 
 API chỉ đọc chỉ cần đăng nhập; API thay đổi cần quyền như mục 4.9.
 
-Sự kiện SignalR (`/hubs/sensors`): `NewReading` (theo phạm vi), `GatewayChanged`, `NodeChanged`, `NodeJoined`, `AlertChanged`, `IncidentChanged`, `SafetyStatus`, `PendingGateway`, `PendingDevice`.
+Sự kiện SignalR (`/hubs/sensors`): `NewReading` (theo phạm vi), `GatewayChanged`, `NodeChanged`, `NodeJoined`, `AlertChanged`, `IncidentChanged`, `SafetyStatus`, `PendingGateway`, `PendingDevice`, `JoinRequested`, `RegistryChanged`.
 Client chọn phạm vi nhận `NewReading` bằng `SetScope("all" | "line:{k}" | "node:{k}:{n}" | "none")`; mặc định là `all` để Station hiện tại vẫn chạy.
 
 ### 7.1 Thay đổi mô hình dữ liệu

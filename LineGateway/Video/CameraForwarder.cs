@@ -9,17 +9,20 @@ namespace LineGateway.Video;
 /// </summary>
 public sealed class CameraForwarder
 {
+    private const string KeyHeader = "X-Camera-Key";
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(2);
 
     private readonly Channel<(WebSocketMessageType Type, byte[] Data)> _queue =
         Channel.CreateBounded<(WebSocketMessageType, byte[])>(new BoundedChannelOptions(4) { FullMode = BoundedChannelFullMode.DropOldest });
     private readonly Uri _ingest;
+    private readonly string? _key;
     private readonly ILogger _logger;
 
-    public CameraForwarder(Uri ingest, ILogger logger)
+    public CameraForwarder(Uri ingest, string? key, ILogger logger)
     {
         _ingest = ingest;
+        _key = key;
         _logger = logger;
     }
 
@@ -32,6 +35,11 @@ public sealed class CameraForwarder
         while (!ct.IsCancellationRequested)
         {
             using var socket = new ClientWebSocket();
+            if (!string.IsNullOrEmpty(_key))
+            {
+                socket.Options.SetRequestHeader(KeyHeader, _key);
+            }
+
             try
             {
                 await socket.ConnectAsync(_ingest, ct);

@@ -12,6 +12,9 @@ namespace Station.ServicesV2
     {
         private const string GatewayOfflineRule = "gateway_offline";
         private const string NodeOfflineRule = "node_offline";
+        private const string IntrusionRule = "intrusion";
+        private const string EdgeAiRule = "edge_ai";
+        private const string UnclassifiedRule = "unclassified";
 
         public static Alert ToStation(BackendAlertDto dto, AlertNames names)
         {
@@ -49,6 +52,7 @@ namespace Station.ServicesV2
         public static AlertCategory CategoryOf(BackendAlertDto dto) => dto.Rule switch
         {
             GatewayOfflineRule or NodeOfflineRule => AlertCategory.Connection,
+            EdgeAiRule => AlertCategory.Intrusion,
             _ => dto.SensorKind switch
             {
                 "light" => AlertCategory.Light,
@@ -65,6 +69,9 @@ namespace Station.ServicesV2
         {
             GatewayOfflineRule => "Mất kết nối Gateway",
             NodeOfflineRule => "Mất kết nối node",
+            IntrusionRule => "Phát hiện xâm nhập",
+            EdgeAiRule => "Edge AI phát hiện đối tượng",
+            UnclassifiedRule => "Sự kiện chưa phân loại",
             _ => CategoryOf(dto) switch
             {
                 AlertCategory.Light => "Ánh sáng vượt ngưỡng",

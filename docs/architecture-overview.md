@@ -94,11 +94,11 @@ graph TB
 
 - **REST API Controllers:** Cung cấp CRUD cho nodes, sensors, cameras; xác thực phân quyền với JWT + RBAC (6 nhóm chức năng).
 - **SignalR Hub** (`/hubs/sensors`): Push real-time sensor readings đến các client đã kết nối.
-- **CameraIngestMiddleware** (`/ws/camera/{id}/ingest`): Nhận binary JPEG frames từ camera nodes, ghép multi-chunk messages.
-- **CameraViewMiddleware** (`/ws/camera/{id}/view`): Phát luồng camera đến các viewer (Station).
+- **CameraIngestMiddleware** (`/ws/camera/{id}/ingest`): Nhận binary JPEG frames từ camera nodes, ghép multi-chunk messages. Cần khóa `X-Camera-Key` hoặc quyền quản lý thiết bị.
+- **CameraViewMiddleware** (`/ws/camera/{id}/view`): Phát luồng camera đến các viewer (Station) đã đăng nhập.
 - **CameraRelayRegistry:** Singleton in-memory, chuyển tiếp frame từ ingest đến tất cả viewer của từng camera. Lưu frame cuối để viewer mới không bị màn hình đen.
 - **Gateway services** (`BackendV2/Gateway/`): kết nối MQTT broker, cấp tuyến cho NM, cho node tham gia, theo dõi sống/chết, gửi lệnh, ghi TimescaleDB theo lô, cảnh báo/tình huống, uplink lên Center. Chi tiết: `docs/lan-architecture-protocol.md`.
-- **AuthService:** Đăng ký/đăng nhập, JWT token management, refresh token, RBAC với function groups.
+- **AuthService:** Đăng nhập, quản trị viên tạo tài khoản (không có đăng ký tự do), JWT token management, refresh token, RBAC với function groups.
 
 **Kiến trúc database:**
 - **SQL Server** (`TunnelSecurityV2`): Dữ liệu quan hệ (nodes, sensors, cameras, users, roles, permissions, audit logs).

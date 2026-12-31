@@ -60,6 +60,9 @@ public class Alert
     public DateTimeOffset? ResolvedAt { get; set; }
     public string? ResolvedBy { get; set; }
 
+    /// <summary>Số tín hiệu đã gộp vào cảnh báo này (cảnh báo an ninh gộp theo Node khi còn mở).</summary>
+    public int Occurrences { get; set; } = 1;
+
     public Guid? IncidentId { get; set; }
 }
 

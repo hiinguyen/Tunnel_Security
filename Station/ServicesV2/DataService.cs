@@ -69,6 +69,7 @@ namespace Station.ServicesV2
         {
             _baseUrl = Environment.GetEnvironmentVariable("BACKENDV2_BASE_URL") ?? "http://localhost:5080";
             _apiClient = new ApiClient(_baseUrl) { ReauthenticateAsync = AuthenticateAsync };
+            Station.Controls.CameraVideoControl.StreamTokenProvider = GetStreamTokenAsync;
             _hubClient = new HubClient(_baseUrl, _apiClient.GetValidAccessTokenAsync);
             _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
         }
@@ -268,6 +269,18 @@ namespace Station.ServicesV2
                 // Backend không cập nhật Camera.Status theo thực tế nên camera theo trạng thái node chứa nó.
                 IsOnline = _statusBoard.IsOnline(c.NodeId)
             };
+        }
+
+        /// <summary>
+        /// Token chỉ được gửi tới luồng camera của chính BackendV2 đang dùng, cùng mức mã hóa, không bao giờ tới địa chỉ khác trong CSDL.
+        /// </summary>
+        private async Task<string?> GetStreamTokenAsync(Uri stream)
+        {
+            var backend = new Uri(_baseUrl);
+            var isOwnStream = stream.Scheme == (backend.Scheme == Uri.UriSchemeHttps ? "wss" : "ws")
+                              && string.Equals(stream.Authority, backend.Authority, StringComparison.OrdinalIgnoreCase)
+                              && stream.AbsolutePath.StartsWith("/ws/camera/", StringComparison.Ordinal);
+            return isOwnStream ? await _apiClient.GetValidAccessTokenAsync() : null;
         }
 
         /// <summary>BackendV2 lưu đường dẫn WS tương đối để không phụ thuộc địa chỉ PC; ghép với địa chỉ API đang dùng.</summary>

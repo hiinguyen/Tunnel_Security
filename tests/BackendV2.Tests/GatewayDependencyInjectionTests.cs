@@ -73,7 +73,7 @@ public class GatewayDependencyInjectionTests
         Assert.IsType<GatewayMessageRouter>(legacyRouter);
         Assert.Contains(hostedServices, h => h is MqttConnectionService);
         Assert.Contains(hostedServices, h => h is IngressCountersReporter);
-        Assert.Equal(9, hostedServices.Count(h => h.GetType().Namespace!.StartsWith("BackendV2.Gateway")));
+        Assert.Equal(12, hostedServices.Count(h => h.GetType().Namespace!.StartsWith("BackendV2.Gateway")));
     }
 
     [Fact]

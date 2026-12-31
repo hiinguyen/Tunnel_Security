@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using BackendV2.Data;
+using BackendV2.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace BackendV2.Gateway;
@@ -25,7 +26,9 @@ public sealed class TopologyCache
     {
         var lines = await db.Lines.AsNoTracking().Where(l => l.RetiredAt == null).ToListAsync(ct);
         var nodes = await db.Nodes.AsNoTracking()
-            .Where(n => n.LineId != null && n.NodeByteId != null && n.PhysicalId != null)
+            .Where(n => n.LineId != null && n.NodeByteId != null
+                        && (n.PhysicalId != null
+                            || db.NodeRegistrations.Any(r => r.NodeId == n.Id && r.Decision == RegistrationDecision.Approved)))
             .Select(n => new { n.Id, n.LineId, n.NodeByteId, n.PhysicalId })
             .ToListAsync(ct);
 

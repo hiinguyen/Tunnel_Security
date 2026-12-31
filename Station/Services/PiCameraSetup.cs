@@ -20,13 +20,16 @@ public static class PiCameraSetup
     /// <summary>Đặt vào lệnh khi không xác định được IP của máy trạm mà Pi gọi tới được.</summary>
     public const string UnknownHostPlaceholder = "<IP-may-tram>";
 
+    /// <summary>Khóa đẩy hình là bí mật của BackendV2 (Camera:IngestKey), Station không biết nên người cài điền vào.</summary>
+    public const string IngestKeyPlaceholder = "<khoa-camera>";
+
     /// <summary>Tên camera hiển thị: tránh "Camera Raspberry Pi Camera" khi tên thiết bị đã có chữ camera.</summary>
     public static string CameraNameFor(string deviceName) =>
         deviceName.Contains("camera", StringComparison.OrdinalIgnoreCase) ? deviceName : $"Camera {deviceName}";
 
     /// <summary>Pi đẩy frame lên BackendV2 (/ws/camera/{id}/ingest), Station xem qua relay.</summary>
     public static string PublishCommand(string backendWebSocketBase, string cameraId) =>
-        $"cd {ScriptDirectory} && python3 camera_publisher.py --backend {backendWebSocketBase} " +
+        $"cd {ScriptDirectory} && CAMERA_INGEST_KEY='{IngestKeyPlaceholder}' python3 camera_publisher.py --backend {backendWebSocketBase} " +
         $"--camera-id {cameraId} --preview-port {PreviewPort}";
 
     /// <summary>Không có backend: Pi chỉ mở HTTP preview, Station đọc thẳng /frame.</summary>
