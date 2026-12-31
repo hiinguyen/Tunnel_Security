@@ -101,7 +101,7 @@ class GsanClient:
                 next_data = now + self.data_period
             try:
                 data = sock.recv(4096)
-            except socket.timeout:
+            except TimeoutError:
                 continue
             if not data:
                 raise OSError("gateway closed connection")

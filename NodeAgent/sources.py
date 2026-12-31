@@ -6,7 +6,7 @@ import time
 
 class CellRadar:
     def __init__(self, source):
-        from S_13_Radar_Cell import RadarCell   # chỉ có trên Pi
+        from S_13_Radar_Cell import RadarCell  # chỉ có trên Pi
         self.cell = RadarCell(source=source).start()
 
     def read(self):
@@ -16,7 +16,7 @@ class CellRadar:
 
 class CellCamera:
     def __init__(self, source, jpeg_quality):
-        import cv2                               # chỉ cần trên Pi
+        import cv2  # chỉ cần trên Pi
         from S_10_Camera_Cell import CameraCell
         self._cv2 = cv2
         self._quality = int(jpeg_quality)
