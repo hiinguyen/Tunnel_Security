@@ -102,7 +102,7 @@ def test_read_and_write_config_are_answered_with_the_same_command():
 def test_control_applies_power_and_actuators_and_rejects_an_empty_payload():
     gw = FakeGateway()
     applied = []
-    client, stop, thread = run_node(gw, control_fn=lambda entries: applied.append(entries) or True)
+    _, stop, thread = run_node(gw, control_fn=lambda entries: applied.append(entries) or True)
     try:
         gw.accept_and_join()
         control = gp.tlv(0x00, gp.META_POWER_MODE, b"\x01") + gp.tlv(SPEAKER, 0, b"\x01")
