@@ -11,7 +11,7 @@ using Station.Models;
 namespace Station.Services;
 
 /// <summary>
-/// Chỉ cho phép thông báo những cảnh báo do AlertInjector phát. Hỏi cổng điều khiển cục bộ của
+/// Tuỳ chọn cho buổi trình diễn (xem AlertNotificationService): chỉ thông báo những cảnh báo do AlertInjector phát. Hỏi cổng điều khiển cục bộ của
 /// NodePublisherSim (GET /state) để biết node + cảm biến nào đang bị ép giá trị; giá trị vượt ngưỡng
 /// tự nhiên của mô phỏng không được tính là cảnh báo cần thông báo.
 /// </summary>

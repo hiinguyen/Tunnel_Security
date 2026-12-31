@@ -18,16 +18,6 @@ namespace Station.Views
             ViewModel = new AlertsViewModel();
             ApplySegmentState(CurrentViewButton, true);
             ApplySegmentState(HistoryViewButton, false);
-
-            // Subscribe to live alerts from simulation
-            MockDataService.Instance.AlertGenerated += OnLiveAlertGenerated;
-        }
-
-        // ── MockDataService integration ─────────────────────────────────
-
-        private void OnLiveAlertGenerated(object? sender, AlertGeneratedEventArgs e)
-        {
-            DispatcherQueue.TryEnqueue(() => ViewModel.AddLiveAlert(e.Alert));
         }
 
         // ── Header buttons ──────────────────────────────────────────────

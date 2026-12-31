@@ -82,12 +82,18 @@ namespace Station.Views
             // Subscribe to alert events for flash + badge
             AlertNotificationService.Instance.AlertRaised += OnAlertRaisedForUI;
             AlertNotificationService.Instance.PendingChanged += OnPendingAlertsChanged;
+            var dataService = Station.Services.DataServiceLocator.Current;
+            dataService.DeviceStatusChanged += OnDevicesChanged;
+            dataService.TopologyLoaded += OnDevicesChanged;
             Unloaded += (_, _) =>
             {
                 AlertNotificationService.Instance.AlertRaised -= OnAlertRaisedForUI;
                 AlertNotificationService.Instance.PendingChanged -= OnPendingAlertsChanged;
+                dataService.DeviceStatusChanged -= OnDevicesChanged;
+                dataService.TopologyLoaded -= OnDevicesChanged;
             };
             OnPendingAlertsChanged(null, EventArgs.Empty);
+            UpdateConnectionBadge();
 
             // Subscribe to device join requests for badge
             Station.Services.DataServiceLocator.Current.NewJoinRequest += OnJoinRequestForUI;
@@ -394,6 +400,10 @@ namespace Station.Views
 
                 SendInitMessageToMap();
                 ApplyThemeToSecurityMap(_themeService.CurrentTheme);
+
+                // JS xếp hàng các bản tin này cho tới khi node nạp xong.
+                PostMapDeviceStatuses();
+                SyncMapAlerts();
 
                 Debug.WriteLine("Security map initialized & config sent.");
             }
@@ -1712,7 +1722,7 @@ namespace Station.Views
 
 		#region Alert Notification (Flash + Badge)
 
-		/// <summary>Cảnh báo mới: tô sáng node trên bản đồ và đưa camera quay vòng về node đó (nếu có trong danh sách).</summary>
+		/// <summary>Cảnh báo mới: đưa camera quay vòng về node đó (nếu có trong danh sách).</summary>
 		private void OnAlertRaisedForUI(object? sender, Station.Models.Alert alert)
 		{
 			if (!string.IsNullOrEmpty(alert.CameraId)
@@ -1720,22 +1730,88 @@ namespace Station.Views
 			{
 				FocusOnCameraAlert(alert.CameraId, alert.Title);
 			}
+		}
 
-			if (_securityMapInitialized && SecurityMapWebView != null && alert.NodeId != null)
+		// Cảnh báo đang tô trên bản đồ: id node -> cảnh báo nặng nhất của node đó.
+		private Dictionary<string, Station.Models.Alert> _mapAlerts = new();
+
+		/// <summary>Đưa bản đồ về khớp với hàng đợi chờ xác nhận: tô node mới hoặc đổi mức, bỏ tô node không còn cảnh báo.</summary>
+		private void SyncMapAlerts()
+		{
+			if (!_securityMapInitialized) return;
+
+			// Pending xếp mức cao trước nên phần tử đầu của mỗi nhóm là cảnh báo nặng nhất.
+			var next = AlertNotificationService.Instance.Pending
+				.Where(a => !string.IsNullOrEmpty(a.NodeId))
+				.GroupBy(a => a.NodeId)
+				.ToDictionary(g => g.Key, g => g.First());
+
+			foreach (var (nodeId, alert) in _mapAlerts)
 			{
-				var payload = new
-				{
-					type = "highlight-node",
-					nodeId = alert.NodeId,
-					severity = alert.Severity.ToString()
-				};
-				SecurityMapWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
+				if (!next.ContainsKey(nodeId)) PostMapNodeAlert("restore-node", alert);
 			}
+
+			foreach (var (nodeId, alert) in next)
+			{
+				if (!_mapAlerts.TryGetValue(nodeId, out var shown) || shown.Severity != alert.Severity)
+					PostMapNodeAlert("highlight-node", alert);
+			}
+
+			_mapAlerts = next;
+		}
+
+		private void OnDevicesChanged(object? sender, EventArgs e)
+		{
+			UpdateConnectionBadge();
+			PostMapDeviceStatuses();
+		}
+
+		private void UpdateConnectionBadge()
+		{
+			var connected = Station.Services.DataServiceLocator.Current.IsConnected;
+			ConnectedBadge.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
+			DisconnectedBadge.Visibility = connected ? Visibility.Collapsed : Visibility.Visible;
+		}
+
+		/// <summary>Gửi trạng thái online của mọi node; bản đồ tô xám node mất kết nối và node chưa có thiết bị.</summary>
+		private void PostMapDeviceStatuses()
+		{
+			var nodes = Station.Services.DataServiceLocator.Current.Nodes;
+			if (!_securityMapInitialized || SecurityMapWebView?.CoreWebView2 == null || nodes.Count == 0) return;
+
+			var payload = new
+			{
+				type = "device-status",
+				nodes = nodes.Select(n => new { nodeId = n.NodeId, nodeName = n.NodeName, lineName = n.LineName, online = n.IsOnline })
+			};
+			SecurityMapWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
+		}
+
+		/// <summary>
+		/// Báo bản đồ nháy (highlight-node) hoặc tắt nháy (restore-node) node của cảnh báo.
+		/// Kèm tên node/tuyến để JS vẫn khớp được khi id backend khác id trong nodes.json.
+		/// </summary>
+		private void PostMapNodeAlert(string type, Station.Models.Alert alert)
+		{
+			if (!_securityMapInitialized || SecurityMapWebView?.CoreWebView2 == null || string.IsNullOrEmpty(alert.NodeId))
+				return;
+
+			var payload = new
+			{
+				type,
+				nodeId = alert.NodeId,
+				nodeName = alert.NodeName,
+				lineName = alert.LineName,
+				severity = alert.Severity.ToString()
+			};
+			SecurityMapWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
 		}
 
 		/// <summary>Đồng bộ badge với hàng đợi cảnh báo chờ xác nhận: một badge duy nhất kèm số lượng.</summary>
 		private void OnPendingAlertsChanged(object? sender, EventArgs e)
 		{
+			SyncMapAlerts();
+
 			var count = AlertNotificationService.Instance.Pending.Count;
 			if (count == 0)
 			{
@@ -1773,14 +1849,13 @@ namespace Station.Views
 						break;
 					}
 
-					service.Acknowledge(currentAlert);
-
-					if (_securityMapInitialized && SecurityMapWebView != null && currentAlert.NodeId != null)
-					{
-						var payload = new { type = "restore-node", nodeId = currentAlert.NodeId };
-						SecurityMapWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
-					}
+					await service.AcknowledgeAsync(currentAlert);
 				}
+			}
+			catch (Exception ex)
+			{
+				Debug.WriteLine($"Acknowledge failed: {ex}");
+				await Station.Dialogs.AlertActionErrorDialog.ShowAsync(this.XamlRoot, ex);
 			}
 			finally
 			{

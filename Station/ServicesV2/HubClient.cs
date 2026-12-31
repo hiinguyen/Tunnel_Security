@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
@@ -6,111 +7,132 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Station.ServicesV2
 {
     /// <summary>
-    /// SignalR client cho BackendV2 SensorHub (/hubs/sensors). Backend broadcast một event
-    /// duy nhất "NewReading" mang object Reading thô (không phải DTO đã flatten như
-    /// Backend v1's "SensorUpdated") — mỗi reading ứng với đúng 1 sensor.
+    /// SignalR client cho BackendV2 SensorHub (/hubs/sensors): số đo, cảnh báo, trạng thái node và node mới gia nhập.
+    /// Kết nối được giữ tới khi gọi <see cref="DisconnectAsync"/>: mất bao lâu cũng tự nối lại. Sự kiện phát trong lúc mất
+    /// kết nối không được gửi bù, nên bên dùng phải tải lại trạng thái mỗi khi <see cref="ConnectionChanged"/> báo true.
     /// </summary>
     public class HubClient : IAsyncDisposable
     {
         private readonly string _baseUrl;
-        private readonly Func<string?>? _accessTokenProvider;
+        private readonly Func<Task<string?>>? _accessTokenProvider;
         private HubConnection? _connection;
-        private bool _isConnected;
+        private CancellationTokenSource? _lifetime;
+        private volatile bool _isConnected;
 
         public event EventHandler<ReadingDto>? ReadingReceived;
+        public event EventHandler<BackendAlertDto>? AlertChanged;
+        public event EventHandler<NodeChangedDto>? NodeChanged;
+        public event EventHandler? NodeJoined;
         public event EventHandler<bool>? ConnectionChanged;
 
         public bool IsConnected => _isConnected;
 
-        public HubClient(string baseUrl, Func<string?>? accessTokenProvider = null)
+        public HubClient(string baseUrl, Func<Task<string?>>? accessTokenProvider = null)
         {
             _baseUrl = baseUrl;
             _accessTokenProvider = accessTokenProvider;
         }
 
+        /// <summary>Thử kết nối tới khi được hoặc tới khi <see cref="DisconnectAsync"/> được gọi.</summary>
         public async Task ConnectAsync()
         {
-            if (_connection != null)
-            {
-                await DisconnectAsync();
-            }
+            await DisconnectAsync();
 
-            _connection = new HubConnectionBuilder()
-                .WithUrl($"{_baseUrl}/hubs/sensors", options =>
+            var lifetime = new CancellationTokenSource();
+            var connection = BuildConnection();
+            _lifetime = lifetime;
+            _connection = connection;
+
+            for (var attempt = 0; !lifetime.IsCancellationRequested; attempt++)
+            {
+                try
                 {
-                    if (_accessTokenProvider != null)
-                    {
-                        options.AccessTokenProvider = () => Task.FromResult(_accessTokenProvider());
-                    }
-                })
-                .WithAutomaticReconnect(new[] { TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(5) })
-                .AddJsonProtocol(options =>
+                    // WithAutomaticReconnect không thử lại lần kết nối đầu tiên.
+                    await connection.StartAsync(lifetime.Token);
+                    SetConnected(connection, true);
+                    return;
+                }
+                catch (Exception ex) when (!lifetime.IsCancellationRequested)
                 {
-                    options.PayloadSerializerOptions.PropertyNameCaseInsensitive = true;
-                })
-                .Build();
-
-            _connection.On<ReadingDto>("NewReading", reading =>
-            {
-                ReadingReceived?.Invoke(this, reading);
-            });
-
-            _connection.Reconnecting += _ =>
-            {
-                _isConnected = false;
-                ConnectionChanged?.Invoke(this, false);
-                return Task.CompletedTask;
-            };
-
-            _connection.Reconnected += _ =>
-            {
-                _isConnected = true;
-                ConnectionChanged?.Invoke(this, true);
-                return Task.CompletedTask;
-            };
-
-            _connection.Closed += _ =>
-            {
-                _isConnected = false;
-                ConnectionChanged?.Invoke(this, false);
-                return Task.CompletedTask;
-            };
-
-            try
-            {
-                await _connection.StartAsync();
-                _isConnected = true;
-                ConnectionChanged?.Invoke(this, true);
-            }
-            catch
-            {
-                _isConnected = false;
-                ConnectionChanged?.Invoke(this, false);
-                throw;
+                    System.Diagnostics.Debug.WriteLine($"[HubClient] Connect attempt {attempt + 1} failed: {ex.Message}");
+                    SetConnected(connection, false);
+                    await DelayQuietlyAsync(CappedRetryPolicy.DelayFor(attempt), lifetime.Token);
+                }
+                catch (Exception)
+                {
+                    return; // Đã ngắt chủ động trong lúc đang kết nối.
+                }
             }
         }
 
         public async Task DisconnectAsync()
         {
-            if (_connection == null) return;
+            _lifetime?.Cancel();
+            _lifetime = null;
 
-            try
-            {
-                await _connection.StopAsync();
-            }
-            finally
-            {
-                await _connection.DisposeAsync();
-                _connection = null;
-                _isConnected = false;
-                ConnectionChanged?.Invoke(this, false);
-            }
+            var connection = _connection;
+            if (connection == null) return;
+
+            SetConnected(connection, false);
+            _connection = null;
+            await connection.DisposeAsync();
         }
 
         public async ValueTask DisposeAsync()
         {
             await DisconnectAsync();
         }
+
+        private HubConnection BuildConnection()
+        {
+            var connection = new HubConnectionBuilder()
+                .WithUrl($"{_baseUrl}/hubs/sensors", options =>
+                {
+                    if (_accessTokenProvider != null) options.AccessTokenProvider = _accessTokenProvider;
+                })
+                .WithAutomaticReconnect(new CappedRetryPolicy())
+                .AddJsonProtocol(options =>
+                {
+                    options.PayloadSerializerOptions.PropertyNameCaseInsensitive = true;
+                })
+                .Build();
+
+            connection.On<ReadingDto>("NewReading", reading => ReadingReceived?.Invoke(this, reading));
+            connection.On<BackendAlertDto>("AlertChanged", alert => AlertChanged?.Invoke(this, alert));
+            connection.On<NodeChangedDto>("NodeChanged", change => NodeChanged?.Invoke(this, change));
+            connection.On<NodeChangedDto>("NodeJoined", _ => NodeJoined?.Invoke(this, EventArgs.Empty));
+
+            connection.Reconnecting += _ => { SetConnected(connection, false); return Task.CompletedTask; };
+            connection.Reconnected += _ => { SetConnected(connection, true); return Task.CompletedTask; };
+            connection.Closed += _ => { SetConnected(connection, false); return Task.CompletedTask; };
+            return connection;
+        }
+
+        private void SetConnected(HubConnection source, bool connected)
+        {
+            // Kết nối cũ có thể báo Closed sau khi kết nối mới đã thay nó.
+            if (!ReferenceEquals(source, _connection)) return;
+
+            _isConnected = connected;
+            ConnectionChanged?.Invoke(this, connected);
+        }
+
+        private static async Task DelayQuietlyAsync(TimeSpan delay, CancellationToken token)
+        {
+            try { await Task.Delay(delay, token); }
+            catch (OperationCanceledException) { /* Ngắt chủ động: vòng lặp gọi tự dừng. */ }
+        }
+    }
+
+    /// <summary>Chờ 1, 3, 5, 10 giây rồi cứ 30 giây một lần, không bao giờ bỏ cuộc.</summary>
+    internal sealed class CappedRetryPolicy : IRetryPolicy
+    {
+        private static readonly int[] DelaySeconds = { 1, 3, 5, 10, 30 };
+
+        public TimeSpan? NextRetryDelay(RetryContext retryContext) => DelayFor(retryContext.PreviousRetryCount);
+
+        public static TimeSpan DelayFor(long attempt) =>
+            TimeSpan.FromSeconds(DelaySeconds[Math.Min(attempt, DelaySeconds.Length - 1)]);
     }
 
     /// <summary>

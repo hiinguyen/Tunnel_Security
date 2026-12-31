@@ -61,6 +61,9 @@ public static class AlertFlashHost
         service.AlertRaised += OnRaised;
         service.PendingChanged += OnPendingChanged;
 
+        // Cảnh báo có từ trước khi cửa sổ này mở (vd trong lúc đăng nhập) cũng phải nháy; phần tử đầu là mức cao nhất.
+        if (service.Pending.Count > 0) OnRaised(null, service.Pending[0]);
+
         window.Closed += (_, _) =>
         {
             service.AlertRaised -= OnRaised;

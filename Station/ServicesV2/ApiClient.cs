@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Station.ServicesV2
@@ -11,7 +13,7 @@ namespace Station.ServicesV2
     /// <summary>
     /// REST client for BackendV2 (Auth/Node/Sensor/Camera/Reading endpoints).
     /// </summary>
-    public class ApiClient
+    public partial class ApiClient
     {
         private readonly HttpClient _http;
 
@@ -22,6 +24,13 @@ namespace Station.ServicesV2
 
         public string? AccessToken { get; private set; }
         public string? RefreshToken { get; private set; }
+        private DateTimeOffset _accessTokenExpiresAt;
+
+        /// <summary>
+        /// Gọi khi access token hết hạn và refresh token không dùng được nữa (vd đăng nhập lại
+        /// bằng credential cấu hình). Null = không tự đăng nhập lại.
+        /// </summary>
+        public Func<Task>? ReauthenticateAsync { get; set; }
 
         public ApiClient(string baseUrl)
         {
@@ -40,7 +49,7 @@ namespace Station.ServicesV2
             var result = await response.Content.ReadFromJsonAsync<LoginResultDto>(_jsonOpts)
                 ?? throw new InvalidOperationException("Login response body was empty.");
 
-            ApplyToken(result.AccessToken, result.RefreshToken);
+            ApplyToken(result);
             return result;
         }
 
@@ -57,7 +66,7 @@ namespace Station.ServicesV2
             if (result == null)
                 return false;
 
-            ApplyToken(result.AccessToken, result.RefreshToken);
+            ApplyToken(result);
             return true;
         }
 
@@ -68,39 +77,88 @@ namespace Station.ServicesV2
             _http.DefaultRequestHeaders.Authorization = null;
         }
 
-        private void ApplyToken(string accessToken, string refreshToken)
+        private void ApplyToken(LoginResultDto login)
         {
-            AccessToken = accessToken;
-            RefreshToken = refreshToken;
-            _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            AccessToken = login.AccessToken;
+            RefreshToken = login.RefreshToken;
+            _accessTokenExpiresAt = login.ExpiresAt;
+            _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login.AccessToken);
         }
 
-        public async Task<List<NodeDto>> GetNodesAsync()
+        /// <summary>
+        /// Access token còn hạn cho SignalR: hub nối lại sau nhiều giờ không thể dùng lại token của lần kết nối đầu.
+        /// </summary>
+        public async Task<string?> GetValidAccessTokenAsync()
         {
-            var json = await _http.GetStringAsync("/api/Node");
-            return JsonSerializer.Deserialize<List<NodeDto>>(json, _jsonOpts) ?? new List<NodeDto>();
+            var isFresh = AccessToken != null && _accessTokenExpiresAt - DateTimeOffset.UtcNow > TimeSpan.FromMinutes(1);
+            if (!isFresh && !await TryRefreshTokenAsync() && ReauthenticateAsync != null)
+            {
+                await ReauthenticateAsync();
+            }
+
+            return AccessToken;
         }
 
-        public async Task<List<SensorDto>> GetSensorsAsync()
+        public Task<List<NodeDto>> GetNodesAsync() => GetListAsync<NodeDto>("/api/Node");
+
+        public Task<List<SensorDto>> GetSensorsAsync() => GetListAsync<SensorDto>("/api/Sensor");
+
+        public Task<List<CameraDto>> GetCamerasAsync() => GetListAsync<CameraDto>("/api/Camera");
+
+        private async Task<List<T>> GetListAsync<T>(string path)
         {
-            var json = await _http.GetStringAsync("/api/Sensor");
-            return JsonSerializer.Deserialize<List<SensorDto>>(json, _jsonOpts) ?? new List<SensorDto>();
+            using var response = await SendAuthorizedAsync(ct => _http.GetAsync(path, ct), CancellationToken.None);
+            response.EnsureSuccessStatusCode();
+            var json = await response.Content.ReadAsStringAsync();
+            return JsonSerializer.Deserialize<List<T>>(json, _jsonOpts) ?? new List<T>();
         }
 
-        public async Task<List<CameraDto>> GetCamerasAsync()
+        /// <summary>
+        /// Gửi request; nếu 401 (token hết hạn - Development 60 phút) thì refresh, không được thì
+        /// đăng nhập lại qua <see cref="ReauthenticateAsync"/>, rồi gửi lại đúng 1 lần.
+        /// </summary>
+        private async Task<HttpResponseMessage> SendAuthorizedAsync(
+            Func<CancellationToken, Task<HttpResponseMessage>> send, CancellationToken cancellationToken)
         {
-            var json = await _http.GetStringAsync("/api/Camera");
-            return JsonSerializer.Deserialize<List<CameraDto>>(json, _jsonOpts) ?? new List<CameraDto>();
+            var response = await send(cancellationToken);
+            if (response.StatusCode != HttpStatusCode.Unauthorized) return response;
+
+            var renewed = await TryRefreshTokenAsync();
+            if (!renewed && ReauthenticateAsync != null)
+            {
+                try
+                {
+                    await ReauthenticateAsync();
+                    renewed = true;
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[ApiClient] Đăng nhập lại thất bại: {ex.Message}");
+                }
+            }
+            if (!renewed) return response;
+
+            response.Dispose();
+            return await send(cancellationToken);
         }
 
-        // TODO: GetSensorsAsync() -> GET /api/Sensor, GetCamerasAsync() -> GET /api/Camera
-        // cùng pattern như GetNodesAsync ở trên.
+        private static async Task EnsureSuccessAsync(HttpResponseMessage response, string action)
+        {
+            if (response.IsSuccessStatusCode) return;
+            var body = await response.Content.ReadAsStringAsync();
+            throw new HttpRequestException(
+                $"BackendV2 từ chối {action}: {(int)response.StatusCode} {response.ReasonPhrase}. {Truncate(body, 300)}",
+                null, response.StatusCode);
+        }
+
+        private static string Truncate(string value, int max) =>
+            value.Length <= max ? value : value[..max] + "…";
     }
 
     /// <summary>
     /// Khớp field-for-field với BackendV2.Models.Node. Status là int vì BackendV2 không
     /// cấu hình JsonStringEnumConverter — enum serialize theo thứ tự khai báo:
-    /// 0=Online, 1=Warning, 2=Critical, 3=Offline, 4=Maintenance.
+    /// 0=Online, 1=Warning, 2=Critical, 3=Offline, 4=Maintenance, 5=Unknown.
     /// </summary>
     public class NodeDto
     {
@@ -114,6 +172,7 @@ namespace Station.ServicesV2
         public int Status { get; set; }
         public DateTime? LastOnline { get; set; }
 
+        public int? LineId { get; set; }
         public byte? NodeByteId { get; set; }
 
         public string? HardwareId { get; set; }
@@ -140,11 +199,11 @@ namespace Station.ServicesV2
         public string Unit { get; set; } = string.Empty;
         public double? WarningThreshold { get; set; }
         public double? CriticalThreshold { get; set; }
-        public bool IsActive { get; set; }
+        public bool IsEnabled { get; set; } = true;
         public string Description { get; set; } = string.Empty;
         public double? CurrentValue { get; set; }
-        public double? CurrentLevel { get; set; }
-        public DateTime? LastReadingTime { get; set; }
+        public string? CurrentLevel { get; set; } // "Normal" | "Warning" | "Critical"
+        public DateTime? LastReading { get; set; }
         public int? SamplingRate { get; set; } // in seconds
         public int? SampleingRateHz { get; set; } // in Hz
 
@@ -173,7 +232,6 @@ namespace Station.ServicesV2
         public string HdrMode { get; set; } = "AUTO";
 
         // Status
-        public bool IsOnline { get; set; }
         public bool IsRecording { get; set; }
         public DateTime? LastFrameTime { get; set; }
 

@@ -181,6 +181,15 @@ namespace Station.ViewModels
 
         // Statistics
         private int _totalDevices;
+        private int _totalNodes;
+
+        /// <summary>Every known node, whatever the filters currently show.</summary>
+        public int TotalNodes
+        {
+            get => _totalNodes;
+            private set => SetProperty(ref _totalNodes, value);
+        }
+
         public int TotalDevices
         {
             get => _totalDevices;
@@ -212,6 +221,7 @@ namespace Station.ViewModels
         {
             _dataService.SensorTick     += OnSensorTick;
             _dataService.TopologyLoaded += OnTopologyLoaded;
+            _dataService.DeviceStatusChanged += OnDeviceStatusChanged;
             _dataService.NewJoinRequest += OnNewJoinRequest;
 
             // Load once after subscriptions are in place so we don't miss an early
@@ -315,6 +325,48 @@ namespace Station.ViewModels
                 _dispatcher.TryEnqueue(ReloadFromDataService);
             else
                 ReloadFromDataService();
+        }
+
+        // Raise trên UI thread (xem IDataService). Cập nhật tại chỗ để giữ trang và các node đang mở rộng.
+        private void OnDeviceStatusChanged(object? sender, EventArgs e)
+        {
+
+            var online = _dataService.Sensors.Select(s => (Id: s.SensorId, s.IsOnline))
+                .Concat(_dataService.Cameras.Select(c => (Id: c.CameraId, c.IsOnline)))
+                .GroupBy(d => d.Id)
+                .ToDictionary(g => g.Key, g => g.First().IsOnline ? DeviceStatus.Online : DeviceStatus.Offline);
+
+            foreach (var device in AllDevices)
+            {
+                if (online.TryGetValue(device.DeviceId, out var status)) device.Status = status;
+            }
+
+            foreach (var node in _dataService.Nodes)
+            {
+                var item = FilteredNodes.FirstOrDefault(n => n.NodeId == node.NodeId);
+                if (item == null) continue;
+
+                item.Status = StatusOf(node);
+                foreach (var sensor in item.Sensors)
+                {
+                    if (!online.TryGetValue(sensor.SensorId, out var status)) continue;
+                    sensor.SensorStatus = status;
+                    if (sensor.SensorType == "Camera") sensor.CurrentValue = status == DeviceStatus.Online ? "Online" : "Offline";
+                }
+            }
+
+            UpdateStatistics();
+        }
+
+        private DeviceStatus StatusOf(TunnelNode node)
+        {
+            var sensors = _dataService.Sensors.Where(s => s.NodeId == node.NodeId).ToList();
+            if (sensors.Any(s => s.CurrentLevel is SensorAlertLevel.Critical or SensorAlertLevel.Warning)) return DeviceStatus.Fault;
+
+            var isOnline = node.IsOnline
+                && sensors.All(s => s.IsOnline)
+                && _dataService.Cameras.Where(c => c.NodeId == node.NodeId).All(c => c.IsOnline);
+            return isOnline ? DeviceStatus.Online : DeviceStatus.Offline;
         }
 
         private void ReloadFromDataService()
@@ -537,25 +589,15 @@ namespace Station.ViewModels
                 var nodeDevices = _dataService.Sensors.Where(s => s.NodeId == node.NodeId).ToList();
                 var nodeCam = _dataService.Cameras.FirstOrDefault(c => c.NodeId == node.NodeId);
 
-                var status = DeviceStatus.Online;
-                if ((nodeCam != null && !nodeCam.IsOnline) || nodeDevices.Any(d => !d.IsOnline))
-                {
-                    status = DeviceStatus.Offline;
-                }
-
-                if (nodeDevices.Any(d => d.CurrentLevel == SensorAlertLevel.Critical))
-                    status = DeviceStatus.Fault;
-                else if (status == DeviceStatus.Online && nodeDevices.Any(d => d.CurrentLevel == SensorAlertLevel.Warning))
-                    status = DeviceStatus.Fault;
-
                 var nodeVm = new NodeItemViewModel
                 {
                     NodeId   = node.NodeId,
                     NodeName = node.NodeName,
                     LineName = node.LineName,
                     Location = $"{node.LineName} / {node.NodeName}",
-                    Status   = status
+                    Status   = StatusOf(node)
                 };
+                if (!NodePassesCurrentFilters(nodeVm)) continue;
 
                 if (nodeCam != null)
                 {
@@ -616,6 +658,7 @@ namespace Station.ViewModels
             int uFault   = _userAddedNodes.Values.Sum(n => n.Sensors.Count(s => s.SensorStatus == DeviceStatus.Fault));
             int uTotal   = _userAddedNodes.Values.Sum(n => n.Sensors.Count);
 
+            TotalNodes     = _dataService.Nodes.Select(n => $"{n.LineName} / {n.NodeName}").Union(_userAddedNodes.Keys).Count();
             TotalDevices   = AllDevices.Count + uTotal;
             OnlineDevices  = AllDevices.Count(d => d.Status == DeviceStatus.Online)  + uOnline;
             OfflineDevices = AllDevices.Count(d => d.Status == DeviceStatus.Offline) + uOffline;
@@ -975,6 +1018,7 @@ namespace Station.ViewModels
         private string _location = string.Empty;
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColor), nameof(StatusBackgroundColor))]
         private DeviceStatus _status;
 
         [ObservableProperty]
@@ -1166,6 +1210,7 @@ namespace Station.ViewModels
         private string _lastUpdateText = string.Empty;
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(SensorStatusColor))]
         private DeviceStatus _sensorStatus;
 
         [ObservableProperty]

@@ -15,26 +15,31 @@ namespace Station.ServicesV2
     /// định kiến trúc — xem DataServiceLocator.
     ///
     /// Ghi chú giới hạn đã biết:
-    /// - BackendV2 chưa có khái niệm "Line" (Node.cs không có LineId/LineName) nên toàn bộ
-    ///   node được gom vào 1 TunnelLine mặc định (<see cref="DefaultLineId"/>).
+    /// - Node không có mã tuyến của bản đồ và không thuộc tuyến nào trên backend được gom vào
+    ///   1 TunnelLine mặc định (<see cref="DefaultLineId"/>).
     /// - BackendV2 chưa có luồng device-join (JOIN_REQUEST) như Backend v1 — các API
     ///   GetPendingJoinRequestsAsync/ApproveJoinRequestAsync/RejectJoinRequestAsync luôn
     ///   trả về rỗng/false, event NewJoinRequest không bao giờ raise.
     /// </summary>
-    public class DataService : IDataService, IAsyncDisposable
+    public partial class DataService : IDataService, IAsyncDisposable
     {
         private const string DefaultLineId = "LINE-DEFAULT";
         private const string DefaultLineName = "Tất cả node";
+        private static readonly TimeSpan LoginRejectedCooldown = TimeSpan.FromMinutes(15);
 
         private readonly string _baseUrl;
         private readonly ApiClient _apiClient;
         private readonly HubClient _hubClient;
         private readonly DispatcherQueue? _dispatcherQueue;
 
-        private readonly Dictionary<string, SimulatedSensor> _sensorMap = new();
+        // Replaced as a whole (never mutated in place) because the hub callback thread reads it
+        // while the topology load runs on another thread-pool thread.
+        private volatile Dictionary<string, SimulatedSensor> _sensorMap = new();
 
-        // Cảm biến đang có cảnh báo giả chưa kết thúc (sensorId -> mức), để không phát lặp mỗi mẫu đo.
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, AlertSeverity> _openAlertSeverities = new();
+        // Start() is reachable from several places (App launch, every Live Video page); the
+        // initialization must run only once or hub handlers and topology loads pile up.
+        private int _started;
+        private DateTimeOffset _loginBlockedUntil;
 
         private List<SimulatedSensor> _sensors = new();
         private List<SimulatedCamera> _cameras = new();
@@ -58,53 +63,21 @@ namespace Station.ServicesV2
         public DataService()
         {
             _baseUrl = Environment.GetEnvironmentVariable("BACKENDV2_BASE_URL") ?? "http://localhost:5080";
-            _apiClient = new ApiClient(_baseUrl);
-            _hubClient = new HubClient(_baseUrl, () => _apiClient.AccessToken);
+            _apiClient = new ApiClient(_baseUrl) { ReauthenticateAsync = AuthenticateAsync };
+            _hubClient = new HubClient(_baseUrl, _apiClient.GetValidAccessTokenAsync);
             _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
         }
 
         public void Start()
         {
-            _ = Task.Run(InitializeAsync);
+            if (System.Threading.Interlocked.Exchange(ref _started, 1) != 0) return;
+            _ = Task.Run(ConnectHubAsync);
         }
 
         public void Stop()
         {
             _ = _hubClient.DisposeAsync().AsTask();
-        }
-
-        private async Task InitializeAsync()
-        {
-            try
-            {
-                await AuthenticateAsync();
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine(
-                    $"[DataService] Auth login failed: {ex.Message} — requests to BackendV2 will be unauthorized");
-            }
-
-            try
-            {
-                await LoadTopologyWithRetryAsync();
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine(
-                    $"[DataService] Topology load failed: {ex.Message} — continuing with empty topology");
-            }
-
-            _dispatcherQueue?.TryEnqueue(() => TopologyLoaded?.Invoke(this, EventArgs.Empty));
-
-            try
-            {
-                await ConnectHubAsync();
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[DataService] Hub connect failed: {ex.Message}");
-            }
+            System.Threading.Interlocked.Exchange(ref _started, 0);
         }
 
         // TODO: chuyển sang màn hình đăng nhập thực sự khi có UI — tạm thời đọc credential
@@ -114,29 +87,19 @@ namespace Station.ServicesV2
         {
             var username = Environment.GetEnvironmentVariable("BACKENDV2_USERNAME") ?? "admin";
             var password = Environment.GetEnvironmentVariable("BACKENDV2_PASSWORD") ?? "ChangeMe123!";
-            await _apiClient.LoginAsync(username, password);
-        }
 
-        private async Task LoadTopologyWithRetryAsync()
-        {
-            const int maxAttempts = 5;
+            // Backend khoá tài khoản sau vài lần sai mật khẩu; hub thử nối lại liên tục nên phải tự ngừng đăng nhập.
+            if (DateTimeOffset.UtcNow < _loginBlockedUntil)
+                throw new InvalidOperationException("BackendV2 đã từ chối tài khoản cấu hình; tạm ngừng đăng nhập lại.");
 
-            for (var attempt = 1; attempt <= maxAttempts; attempt++)
+            try
             {
-                try
-                {
-                    await LoadTopologyAsync();
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    if (attempt == maxAttempts) throw;
-
-                    System.Diagnostics.Debug.WriteLine(
-                        $"[DataService] Topology load attempt {attempt}/{maxAttempts} failed: {ex.Message}");
-
-                    await Task.Delay(TimeSpan.FromSeconds(attempt * 2));
-                }
+                await _apiClient.LoginAsync(username, password);
+            }
+            catch (System.Net.Http.HttpRequestException ex) when (ex.StatusCode is { } code && (int)code is >= 400 and < 500)
+            {
+                _loginBlockedUntil = DateTimeOffset.UtcNow + LoginRejectedCooldown;
+                throw;
             }
         }
 
@@ -145,11 +108,12 @@ namespace Station.ServicesV2
             var nodeDtos = await _apiClient.GetNodesAsync();
             var sensorDtos = await _apiClient.GetSensorsAsync();
             var cameraDtos = await _apiClient.GetCamerasAsync();
+            var lineNames = await LoadDeviceStatusesAsync(nodeDtos);
 
             // Trạm hub không có cảm biến/camera nên không đưa vào danh sách node giám sát (giống mock).
             var nodes = nodeDtos.Where(n => !n.IsHub).Select(n =>
             {
-                var (lineId, lineName) = ResolveLine(n.Code);
+                var (lineId, lineName) = ResolveLine(n.Code, n.LineId, lineNames);
                 return new TunnelNode
                 {
                     NodeId = n.Id,
@@ -176,16 +140,25 @@ namespace Station.ServicesV2
                 .ToList();
             _sensors = sensors;
             _cameras = cameras;
+            _lineNames = lineNames;
+            _disabledSensorIds = sensorDtos.Where(s => !s.IsEnabled).Select(s => s.Id).ToHashSet();
 
-            _sensorMap.Clear();
-            foreach (var sensor in sensors) _sensorMap[sensor.SensorId] = sensor;
+            var sensorMap = new Dictionary<string, SimulatedSensor>();
+            foreach (var sensor in sensors)
+            {
+                // Tải lại topology không được làm mất số đo mới nhất đang hiển thị.
+                if (_sensorMap.TryGetValue(sensor.SensorId, out var known)) sensor.CurrentValue = known.CurrentValue;
+                sensorMap[sensor.SensorId] = sensor;
+            }
+            _sensorMap = sensorMap;
+            ApplyDeviceStatuses();
 
             System.Diagnostics.Debug.WriteLine(
                 $"[DataService] Loaded {nodes.Count} nodes, {sensors.Count} sensors, {cameras.Count} cameras from BackendV2");
         }
 
-        // Backend chưa có tên tuyến cho node hiển thị; tuyến suy ra từ tiền tố mã node (DC-01, KM-03...)
-        // theo cùng bảng tuyến với bản đồ dashboard (nodes.json) và MockDataService.
+        // Tuyến suy ra từ tiền tố mã node (DC-01, KM-03...) theo cùng bảng tuyến với bản đồ dashboard (nodes.json)
+        // và MockDataService; node không mang mã bản đồ thì dùng tuyến của backend.
         private static readonly Dictionary<string, (string Id, string Name)> LinesByCodePrefix =
             new(StringComparer.OrdinalIgnoreCase)
             {
@@ -195,13 +168,17 @@ namespace Station.ServicesV2
                 ["PDP"] = ("LINE-PDP", "Tuyến Phan Đình Phùng")
             };
 
-        private static (string Id, string Name) ResolveLine(string? nodeCode)
+        private static (string Id, string Name) ResolveLine(
+            string? nodeCode, int? backendLineId, IReadOnlyDictionary<int, string> lineNames)
         {
             var prefix = nodeCode?.Split('-')[0];
-            return prefix != null && LinesByCodePrefix.TryGetValue(prefix, out var line)
-                ? line
-                : (DefaultLineId, DefaultLineName);
+            if (prefix != null && LinesByCodePrefix.TryGetValue(prefix, out var line)) return line;
+
+            return backendLineId is { } id ? BackendLine(id, lineNames) : (DefaultLineId, DefaultLineName);
         }
+
+        private static (string Id, string Name) BackendLine(int lineId, IReadOnlyDictionary<int, string> lineNames) =>
+            ($"L{lineId}", lineNames.TryGetValue(lineId, out var name) ? name : $"Tuyến {lineId}");
 
         private static SimulatedSensor MapSensor(SensorDto s, Dictionary<string, TunnelNode> nodeIndex)
         {
@@ -229,9 +206,7 @@ namespace Station.ServicesV2
                 AbsoluteMax = crit * 1.5,
                 MinNormal = 0,
                 MaxNormal = warn,
-                // Lạc quan online khi mới load — hub sẽ hạ xuống offline nếu mất kết nối
-                // (SensorDto.IsActive hiện luôn deserialize về false do lệch tên field JSON).
-                IsOnline = true
+                IsOnline = false // ApplyDeviceStatuses đặt theo trạng thái node.
             };
         }
 
@@ -272,10 +247,8 @@ namespace Station.ServicesV2
                 HdrEnabled = c.HdrEnabled,
                 IsRecording = c.IsRecording,
                 LastFrameTime = c.LastFrameTime,
-                // Lạc quan online khi mới load (CameraDto.IsOnline/CameraName hiện luôn sai
-                // do lệch tên field JSON — xem ghi chú đầu file).
-                IsOnline = true,
-                Status = 0
+                // Backend không cập nhật Camera.Status theo thực tế nên camera theo trạng thái node chứa nó.
+                IsOnline = _statusBoard.IsOnline(c.NodeId)
             };
         }
 
@@ -291,22 +264,44 @@ namespace Station.ServicesV2
 
         private async Task ConnectHubAsync()
         {
+            // Unsubscribe first so a reconnect (Stop then Start) never leaves duplicate handlers.
+            UnsubscribeHub();
             _hubClient.ReadingReceived += OnReadingReceived;
             _hubClient.ConnectionChanged += OnConnectionChanged;
-            await _hubClient.ConnectAsync();
+            _hubClient.AlertChanged += OnBackendAlertChanged;
+            _hubClient.NodeChanged += OnNodeChanged;
+            _hubClient.NodeJoined += OnNodeJoined;
+
+            try
+            {
+                await _hubClient.ConnectAsync();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[DataService] Hub connect failed: {ex.Message}");
+            }
+        }
+
+        private void UnsubscribeHub()
+        {
+            _hubClient.ReadingReceived -= OnReadingReceived;
+            _hubClient.ConnectionChanged -= OnConnectionChanged;
+            _hubClient.AlertChanged -= OnBackendAlertChanged;
+            _hubClient.NodeChanged -= OnNodeChanged;
+            _hubClient.NodeJoined -= OnNodeJoined;
         }
 
         private void OnReadingReceived(object? sender, ReadingDto reading)
         {
             if (!_sensorMap.TryGetValue(reading.SensorId, out var sensor))
             {
-                return; // Sensor chưa có trong topology hiện tại — bỏ qua.
+                OnUnknownSensor(reading.SensorId);
+                return;
             }
 
             sensor.CurrentValue = reading.Value;
-            sensor.IsOnline = true;
 
-            var isAnomaly = sensor.CurrentLevel >= SensorAlertLevel.Warning;
+            var isAnomaly = sensor.CurrentLevel is SensorAlertLevel.Warning or SensorAlertLevel.Critical;
             var args = new SensorTickEventArgs
             {
                 Sensor = sensor,
@@ -315,70 +310,7 @@ namespace Station.ServicesV2
                 IsAnomaly = isAnomaly
             };
 
-            if (_dispatcherQueue != null)
-                _dispatcherQueue.TryEnqueue(() => SensorTick?.Invoke(this, args));
-            else
-                SensorTick?.Invoke(this, args);
-
-            if (isAnomaly) TryGenerateAlert(sensor);
-            else _openAlertSeverities.TryRemove(sensor.SensorId, out _);
-        }
-
-        private void OnConnectionChanged(object? sender, bool connected)
-        {
-            System.Diagnostics.Debug.WriteLine($"[DataService] Hub connected: {connected}");
-            if (!connected)
-            {
-                foreach (var s in _sensors) s.IsOnline = false;
-            }
-        }
-
-        private void TryGenerateAlert(SimulatedSensor sensor)
-        {
-            var severity = sensor.CurrentAlertSeverity;
-            // Camera đặt tại cùng node với cảm biến, dùng để xem hiện trường khi cảnh báo.
-            var cameraId = _cameras.FirstOrDefault(c => string.Equals(c.NodeId, sensor.NodeId, StringComparison.OrdinalIgnoreCase))?.CameraId;
-            var alert = new Alert
-            {
-                Id = Guid.NewGuid().ToString(),
-                CreatedAt = DateTimeOffset.Now,
-                Severity = severity,
-                Category = sensor.Category,
-                NodeId = sensor.NodeId,
-                NodeName = sensor.NodeName,
-                CameraId = cameraId,
-                SensorId = sensor.SensorId,
-                SensorName = sensor.SensorName,
-                SensorValue = sensor.CurrentValue,
-                SensorUnit = sensor.Unit,
-                Threshold = sensor.WarnThreshold,
-                Title = $"Cảnh báo {sensor.SensorName}",
-                Description = $"{sensor.SensorName} = {sensor.CurrentValue:F1} {sensor.Unit} (ngưỡng: {sensor.WarnThreshold})",
-                State = AlertState.Unprocessed
-            };
-
-            // Giá trị vượt ngưỡng tự nhiên của mô phỏng không phải cảnh báo: chỉ ghi nhận khi
-            // AlertInjector đang ép giá trị cho đúng node + cảm biến này.
-            if (!InjectedAlertGate.Shared.IsActive(alert))
-            {
-                _openAlertSeverities.TryRemove(sensor.SensorId, out _);
-                return;
-            }
-
-            // Mỗi lần bơm chỉ tạo một cảnh báo; mẫu đo kế tiếp cùng mức bị bỏ qua, đổi mức thì tạo mới.
-            if (_openAlertSeverities.TryGetValue(sensor.SensorId, out var openSeverity) && openSeverity == severity) return;
-            _openAlertSeverities[sensor.SensorId] = severity;
-
-            if (_dispatcherQueue != null)
-            {
-                _dispatcherQueue.TryEnqueue(() =>
-                {
-                    ActiveAlerts.Insert(0, alert);
-                    AlertHistory.Insert(0, alert);
-                    if (ActiveAlerts.Count > 100) ActiveAlerts.RemoveAt(ActiveAlerts.Count - 1);
-                    AlertGenerated?.Invoke(this, new AlertGeneratedEventArgs { Alert = alert });
-                });
-            }
+            RunOnUi(() => SensorTick?.Invoke(this, args));
         }
 
         public Task<IReadOnlyList<JoinRequestNotification>> GetPendingJoinRequestsAsync()

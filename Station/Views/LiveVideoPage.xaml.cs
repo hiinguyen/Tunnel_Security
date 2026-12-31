@@ -54,24 +54,18 @@ namespace Station.Views
 
         private async void OnAlertDialogRequested(CameraStreamViewModel camera)
         {
-            var simCam = Station.Services.DataServiceLocator.Current.Cameras
-                .FirstOrDefault(c => c.CameraId == camera.CameraId);
-            var alert = new Alert
-            {
-                Title = camera.AlertTitle,
-                Description = camera.AlertDescription,
-                Severity = camera.AlertSeverityLevel,
-                CameraId = camera.CameraId,
-                NodeId = simCam?.NodeId ?? camera.CameraId,
-                NodeName = simCam?.NodeName ?? camera.CameraName,
-                CreatedAt = camera.AlertTime
-            };
+            if (camera.PendingAlert is not { } alert) return;
 
-            var dialog = new AlertVideoDialog(alert)
+            try
             {
-                XamlRoot = this.XamlRoot
-            };
-            await dialog.ShowAsync();
+                var dialog = new AlertVideoDialog(alert) { XamlRoot = this.XamlRoot };
+                await dialog.ShowAsync();
+                if (dialog.WasAcknowledged) await Station.Services.AlertNotificationService.Instance.AcknowledgeAsync(alert);
+            }
+            catch (Exception ex)
+            {
+                await AlertActionErrorDialog.ShowAsync(this.XamlRoot, ex);
+            }
         }
 
         private void CameraListItem_DragStarting(UIElement sender, DragStartingEventArgs args)

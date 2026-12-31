@@ -120,7 +120,7 @@
                     <TextBlock FontSize="{StaticResource FontSizeCompact}"
                                Foreground="{ThemeResource DkTextMutedBrush}">
                         <Run Text="thuộc"/>
-                        <Run Text="{x:Bind ViewModel.FilteredNodes.Count, Mode=OneWay}"/>
+                        <Run Text="{x:Bind ViewModel.TotalNodes, Mode=OneWay}"/>
                         <Run Text="node"/>
                     </TextBlock>
                 </StackPanel>

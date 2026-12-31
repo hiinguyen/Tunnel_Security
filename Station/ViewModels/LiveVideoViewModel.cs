@@ -84,11 +84,12 @@ namespace Station.ViewModels
             _blinkTimer.AutoReset = true;
             _blinkTimer.Start();
 
-            _mockData.AlertGenerated += OnMockAlertGenerated;
+            AlertNotificationService.Instance.PendingChanged += OnPendingAlertsChanged;
             // With DATA_SOURCE=api, the camera list comes from BackendV2 asynchronously —
             // the initial LoadCameraStreams() above runs before that fetch completes, so we
             // must reload once TopologyLoaded fires (same pattern as DevicesViewModel).
             _mockData.TopologyLoaded += OnTopologyLoaded;
+            _mockData.DeviceStatusChanged += OnDeviceStatusChanged;
             _mockData.Start();
         }
 
@@ -101,21 +102,46 @@ namespace Station.ViewModels
             });
         }
 
-        private void OnMockAlertGenerated(object? sender, AlertGeneratedEventArgs e)
+        private void OnDeviceStatusChanged(object? sender, EventArgs e)
         {
-            if (e.TriggeredByCameraId == null) return;
-
             _dispatcherQueue.TryEnqueue(() =>
             {
-                var cam = CameraStreams.FirstOrDefault(c => c.CameraId == e.TriggeredByCameraId);
-                if (cam == null || !cam.IsOnline) return;
+                foreach (var stream in CameraStreams)
+                {
+                    var camera = _mockData.Cameras.FirstOrDefault(c => c.CameraId == stream.CameraId);
+                    if (camera != null) stream.IsOnline = camera.IsOnline;
+                }
 
-                var simCam = _mockData.Cameras.FirstOrDefault(c => c.CameraId == e.TriggeredByCameraId);
-                string location = simCam?.Location ?? cam.CameraName;
-
-                cam.TriggerAlert(e.Alert.Title, e.Alert.Description, e.Alert.Severity, location);
-                RefreshAlertStats();
+                UpdateActiveCameras();
             });
+        }
+
+        private void OnPendingAlertsChanged(object? sender, EventArgs e)
+        {
+            _dispatcherQueue.TryEnqueue(() =>
+            {
+                SyncCameraAlerts();
+            });
+        }
+
+        /// <summary>Mỗi camera nháy theo cảnh báo chờ xác nhận nặng nhất tại node của nó; hết cảnh báo thì tắt.</summary>
+        private void SyncCameraAlerts()
+        {
+            var pending = AlertNotificationService.Instance.Pending; // Mức cao trước.
+            foreach (var camera in CameraStreams)
+            {
+                var alert = pending.FirstOrDefault(a => a.CameraId == camera.CameraId);
+                if (alert == null)
+                {
+                    if (camera.HasAlert) camera.DismissAlert();
+                }
+                else if (!camera.HasAlert || camera.PendingAlert?.Id != alert.Id || camera.AlertSeverityLevel != alert.Severity)
+                {
+                    camera.TriggerAlert(alert);
+                }
+            }
+
+            RefreshAlertStats();
         }
 
         private void OnBlinkTick(object? sender, ElapsedEventArgs e)
@@ -138,6 +164,9 @@ namespace Station.ViewModels
 
         private void LoadCameraStreams()
         {
+            // A topology reload keeps the existing view model of every camera that is still there, so its
+            // alert state survives and its video control does not reconnect.
+            var existing = CameraStreams.ToDictionary(c => c.CameraId, StringComparer.OrdinalIgnoreCase);
             CameraStreams.Clear();
 
             var apiBaseUrl = Environment.GetEnvironmentVariable("BACKEND_BASE_URL") ?? "http://localhost:5280";
@@ -145,6 +174,15 @@ namespace Station.ViewModels
             foreach (var simCam in _mockData.Cameras)
             {
                 int idx = ++camIdx;
+                if (existing.TryGetValue(simCam.CameraId, out var kept))
+                {
+                    kept.CameraName = string.IsNullOrWhiteSpace(simCam.CameraName) ? simCam.NodeName : simCam.CameraName;
+                    kept.StreamUrl = simCam.StreamUrl ?? $"{apiBaseUrl}/api/cameras/{simCam.CameraId}/stream";
+                    kept.IsOnline = simCam.IsOnline;
+                    CameraStreams.Add(kept);
+                    continue;
+                }
+
                 CameraStreams.Add(new CameraStreamViewModel
                 {
                     CameraId = simCam.CameraId,
@@ -164,6 +202,7 @@ namespace Station.ViewModels
 
             TotalCameras = CameraStreams.Count;
             UpdateActiveCameras();
+            SyncCameraAlerts();
         }
 
         public void UpdateActiveCameras()
@@ -242,8 +281,9 @@ namespace Station.ViewModels
                     Row = i / GridColumns,
                     Column = i % GridColumns
                 };
-                if (i < previousAssignments.Count)
-                    slot.AssignedCamera = previousAssignments[i];
+                // Map by CameraId: a topology reload may have dropped or replaced the camera.
+                if (i < previousAssignments.Count && previousAssignments[i] is { } previous)
+                    slot.AssignedCamera = CameraStreams.FirstOrDefault(c => c.CameraId == previous.CameraId);
                 Slots.Add(slot);
             }
 
@@ -659,13 +699,17 @@ namespace Station.ViewModels
 
         public string AlertTimeDisplay => _alertTime.ToString("HH:mm:ss dd/MM/yyyy");
 
-        public void TriggerAlert(string title, string description, AlertSeverity severity, string location)
+        /// <summary>Cảnh báo đang làm khung hình này nháy.</summary>
+        public Alert? PendingAlert { get; private set; }
+
+        public void TriggerAlert(Alert alert)
         {
-            AlertTitle = title;
-            AlertDescription = description;
-            AlertSeverityLevel = severity;
-            AlertLocation = location;
-            AlertTime = DateTimeOffset.Now;
+            PendingAlert = alert;
+            AlertTitle = alert.Title;
+            AlertDescription = alert.Description;
+            AlertSeverityLevel = alert.Severity;
+            AlertLocation = alert.NodeName;
+            AlertTime = alert.CreatedAt;
             AlertBorderOpacity = 1.0;
             HasAlert = true;
 
@@ -677,6 +721,7 @@ namespace Station.ViewModels
 
         public void DismissAlert()
         {
+            PendingAlert = null;
             HasAlert = false;
             AlertBorderOpacity = 0.0;
             AlertTitle = string.Empty;

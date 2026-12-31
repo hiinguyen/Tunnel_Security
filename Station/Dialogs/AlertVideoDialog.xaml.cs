@@ -42,7 +42,8 @@ namespace Station.Dialogs
 
             // Header
             AlertTitleText.Text = _alert.Title;
-            CameraIdText.Text = _alert.CameraId ?? _alert.NodeId ?? "-";
+            // Cảnh báo mất Gateway không gắn với node hay camera nào.
+            CameraIdText.Text = _alert.CameraId ?? (string.IsNullOrEmpty(_alert.NodeId) ? "-" : _alert.NodeId);
             AlertTimeText.Text = _alert.CreatedAt.ToString("HH:mm:ss  dd/MM/yyyy");
             VideoCameraName.Text = camera != null
                 ? $"{camera.CameraId} - {camera.Location}"
@@ -59,7 +60,7 @@ namespace Station.Dialogs
             AlertDescriptionText.Text = string.IsNullOrEmpty(_alert.Description) ? "Không có mô tả." : _alert.Description;
             AlertLocationText.Text = string.IsNullOrEmpty(_alert.NodeName)
                 ? (_alert.NodeId ?? "-")
-                : $"{_alert.NodeName} ({_alert.NodeId})";
+                : string.IsNullOrEmpty(_alert.NodeId) ? _alert.NodeName : $"{_alert.NodeName} ({_alert.NodeId})";
             AlertTimeDetailText.Text = _alert.CreatedAt.ToString("HH:mm:ss - dd/MM/yyyy");
 
             // Duration

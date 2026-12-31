@@ -127,6 +127,11 @@ namespace Station.Services
         public event EventHandler<SensorTickEventArgs>? SensorTick;
         public event EventHandler<AlertGeneratedEventArgs>? AlertGenerated;
         public event EventHandler? TopologyLoaded;
+        public event EventHandler? AlertsUpdated;
+        public bool IsConnected => true;
+#pragma warning disable CS0067 // Thiết bị giả lập luôn online.
+        public event EventHandler? DeviceStatusChanged;
+#pragma warning restore CS0067
         public event EventHandler<JoinRequestNotification>? NewJoinRequest;
 
         // ── Public state ───────────────────────────────────────────────
@@ -141,6 +146,10 @@ namespace Station.Services
         private readonly Random _rng = new();
         private readonly Timer _sensorTimer;
         private readonly Timer _alertTimer;
+
+        // Danh sách cảnh báo được giao diện đọc trên UI thread nên cũng chỉ được sửa ở đó.
+        private readonly Microsoft.UI.Dispatching.DispatcherQueue? _dispatcher =
+            Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
 
         // Per-sensor cooldown so we don't spam alerts
         private readonly Dictionary<string, DateTimeOffset> _alertCooldowns = new();
@@ -251,7 +260,7 @@ namespace Station.Services
         {
             // Only evaluate real threshold-based alerts
             // Auto-generated random alerts have been disabled
-            EvaluateSensorAlerts();
+            RunOnUi(EvaluateSensorAlerts);
             // MaybeFireCameraAlert();       // DISABLED - was generating fake camera alerts
             // MaybeFireRandomSensorAlert(); // DISABLED - was generating fake sensor alerts
         }
@@ -261,7 +270,13 @@ namespace Station.Services
             foreach (var sensor in Sensors)
             {
                 if (!sensor.IsOnline) continue;
-                if (sensor.CurrentLevel == SensorAlertLevel.Normal) continue;
+                if (sensor.CurrentLevel == SensorAlertLevel.Normal)
+                {
+                    if (LocalAlerts.Resolve(ActiveAlerts, a => a.SensorId == sensor.SensorId)) RaiseAlertsUpdated();
+                    continue;
+                }
+
+                if (LocalAlerts.HasOpenAlert(ActiveAlerts, sensor.SensorId, sensor.CurrentAlertSeverity)) continue;
 
                 // Check cooldown
                 string key = $"sensor:{sensor.SensorId}";
@@ -272,6 +287,7 @@ namespace Station.Services
                 RegisterAlert(alert);
                 _alertCooldowns[key] = DateTimeOffset.Now;
                 AlertGenerated?.Invoke(this, new AlertGeneratedEventArgs { Alert = alert });
+                RaiseAlertsUpdated();
             }
         }
 
@@ -380,20 +396,26 @@ namespace Station.Services
         //  Public helpers
         // ══════════════════════════════════════════════════════════════
 
-        public void AcknowledgeAlert(Alert alert, string by = "Operator")
+        public Task AcknowledgeAlertAsync(string alertId, System.Threading.CancellationToken cancellationToken = default)
         {
-            alert.State = AlertState.Acknowledged;
-            alert.AcknowledgedAt = DateTimeOffset.Now;
-            alert.AcknowledgedBy = by;
-            ActiveAlerts.Remove(alert);
+            if (LocalAlerts.Acknowledge(ActiveAlerts, alertId)) RaiseAlertsUpdated();
+            return Task.CompletedTask;
         }
 
-        public void ResolveAlert(Alert alert, string by = "Operator")
+        public Task ResolveAlertAsync(string alertId, System.Threading.CancellationToken cancellationToken = default)
         {
-            alert.State = AlertState.Resolved;
-            alert.ResolvedAt = DateTimeOffset.Now;
-            alert.ResolvedBy = by;
-            ActiveAlerts.Remove(alert);
+            if (LocalAlerts.Resolve(ActiveAlerts, a => a.Id == alertId)) RaiseAlertsUpdated();
+            return Task.CompletedTask;
+        }
+
+        public Task RefreshAlertsAsync(System.Threading.CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        private void RaiseAlertsUpdated() => AlertsUpdated?.Invoke(this, EventArgs.Empty);
+
+        private void RunOnUi(Action action)
+        {
+            if (_dispatcher == null || _dispatcher.HasThreadAccess) action();
+            else _dispatcher.TryEnqueue(() => action());
         }
 
         /// Inject a fault into a sensor to force a critical alert (for demo/testing)
@@ -431,8 +453,12 @@ namespace Station.Services
                 NodeName = nodeName,
                 CreatedAt = DateTimeOffset.Now
             };
-            RegisterAlert(alert);
-            AlertGenerated?.Invoke(this, new AlertGeneratedEventArgs { Alert = alert });
+            RunOnUi(() =>
+            {
+                RegisterAlert(alert);
+                AlertGenerated?.Invoke(this, new AlertGeneratedEventArgs { Alert = alert });
+                RaiseAlertsUpdated();
+            });
         }
 
         /// Update simulation parameters for a sensor at runtime
