@@ -1,0 +1,916 @@
+[
+  {
+    "id": "overview",
+    "title": "Sơ đồ tổng thể nhiều màn hình",
+    "window": "Toàn hệ thống",
+    "intro": [
+      "Phòng điều hành dùng nhiều màn hình. Thiết kế chia việc theo màn hình: Dashboard giữ một màn hình riêng chỉ có bản đồ, các trang còn lại mở thành cửa sổ độc lập sang màn hình khác."
+    ],
+    "figures": [
+      {
+        "img": "00_overview.png",
+        "regions": [
+          {
+            "n": 1,
+            "name": "Màn hình 1: Dashboard",
+            "shows": "Chỉ có bản đồ tuyến, thanh trạng thái phía trên và ô chi tiết node khi click.",
+            "purpose": "Luôn mở, không bị che. Người trực nhìn một chỗ để biết tình hình toàn trạm."
+          },
+          {
+            "n": 2,
+            "name": "Màn hình 2: Trang chi tiết",
+            "shows": "Các trang làm việc: Cảnh báo, Thống kê, Giám sát dữ liệu, Thiết bị, Cấu hình, Người dùng.",
+            "purpose": "Tách việc xử lý và tra cứu khỏi bản đồ để không làm rối bức tranh chung."
+          },
+          {
+            "n": 3,
+            "name": "Màn hình 3: Hình ảnh",
+            "shows": "Các trang cần nhiều diện tích hình: Camera và Thư viện ảnh.",
+            "purpose": "Dành màn hình riêng cho hình ảnh để xem nhiều camera cùng lúc, không tranh chỗ với bảng số liệu."
+          },
+          {
+            "n": 4,
+            "name": "Nút mở trang riêng",
+            "shows": "Năm nút trên thanh đầu Dashboard, mỗi nút kèm dấu mở cửa sổ ngoài.",
+            "purpose": "Một cú bấm mở trang ở màn hình khác. Dấu hiệu và tooltip nói rõ đây là cửa sổ mới, không phải chuyển trang."
+          },
+          {
+            "n": 5,
+            "name": "Quy tắc chọn màn hình",
+            "shows": "Mỗi trang chi tiết tự mở ở màn hình không phải màn hình Dashboard, ưu tiên màn hình đang có ít cửa sổ nhất.",
+            "purpose": "Hai màn hình thì trang đi sang màn hình thứ hai. Ba màn hình thì các trang được chia đều. Chỉ có một màn hình thì mở phóng to ngay tại chỗ."
+          }
+        ],
+        "caption": "Hình 1. Ba màn hình và cách các trang chi tiết được mở ra"
+      }
+    ],
+    "notes": [
+      "Mỗi cửa sổ tự đóng được, không ảnh hưởng Dashboard.",
+      "Nếu một trang đã mở thì bấm nút lần nữa sẽ đưa cửa sổ đó lên phía trước, không mở bản thứ hai."
+    ]
+  },
+  {
+    "id": "severity",
+    "title": "Ngữ pháp mức độ nghiêm trọng",
+    "window": "Dùng chung",
+    "intro": [
+      "Đây là quy tắc nền của toàn bộ giao diện. Mỗi mức độ có hình dạng riêng, nhãn chữ và màu, để phân biệt được ngay cả khi nhìn ngoại vi hoặc người xem bị mù màu."
+    ],
+    "figures": [
+      {
+        "img": "01_severity.png",
+        "regions": [
+          {
+            "n": 1,
+            "name": "Nghiêm trọng",
+            "shows": "Sự cố đang xảy ra, cần xử lý ngay (ví dụ có người xâm nhập).",
+            "purpose": "Hình tam giác nổi nhất, luôn đứng đầu mọi danh sách và nhấp nháy chậm trên bản đồ."
+          },
+          {
+            "n": 2,
+            "name": "Cao",
+            "shows": "Vượt ngưỡng nguy hiểm nhưng chưa phải tình huống khẩn cấp.",
+            "purpose": "Phân biệt với Nghiêm trọng bằng hình thoi, người nhìn ngoại vi vẫn tách được hai mức."
+          },
+          {
+            "n": 3,
+            "name": "Trung bình",
+            "shows": "Bất thường nhẹ cần theo dõi (độ ẩm cao, pin yếu).",
+            "purpose": "Hình vuông để không lẫn với hai mức trên dù mất màu."
+          },
+          {
+            "n": 4,
+            "name": "Thấp / Bình thường",
+            "shows": "Cảnh báo thấp, hoặc node và cảm biến đang hoạt động bình thường.",
+            "purpose": "Hình tròn đặc, dịu nhất. Với cảm biến và node dùng nhãn Bình thường thay cho Thấp."
+          },
+          {
+            "n": 5,
+            "name": "Mất kết nối",
+            "shows": "Thiết bị không gửi dữ liệu, giá trị không còn đáng tin.",
+            "purpose": "Vòng rỗng nghĩa là không có dữ liệu, nên không bao giờ hiển thị đường biểu đồ."
+          },
+          {
+            "n": 6,
+            "name": "Quy tắc dùng chung",
+            "shows": "Mỗi mức gồm ba thứ cùng lúc: hình dạng riêng, nhãn chữ, màu.",
+            "purpose": "Người mù màu hoặc nhìn ngoại vi vẫn phân biệt được. Quy tắc áp dụng cho bản đồ, bảng, ô đếm, thẻ cảm biến, camera."
+          }
+        ],
+        "caption": "Hình 2. Năm trạng thái và hình dạng đi kèm"
+      }
+    ],
+    "notes": [
+      "Cảnh báo dùng nhãn Thấp. Node và cảm biến khỏe dùng nhãn Bình thường để không bị hiểu nhầm là một cảnh báo mức thấp.",
+      "Mất kết nối khác với mọi mức cảnh báo: thiết bị không còn gửi dữ liệu."
+    ]
+  },
+  {
+    "id": "login",
+    "title": "Đăng nhập",
+    "window": "Cửa sổ đầu tiên",
+    "intro": [
+      "Điểm vào duy nhất của ứng dụng. Ngoài việc nhập tài khoản, trang cho người trực biết máy chủ đã sẵn sàng hay chưa trước khi thao tác."
+    ],
+    "figures": [
+      {
+        "img": "02_login.png",
+        "regions": [
+          {
+            "n": 1,
+            "name": "Panel trạng thái trạm",
+            "shows": "Tên hệ thống, mô tả ngắn và ba dòng trạng thái: mã trạm, tình trạng máy chủ, phiên bản.",
+            "purpose": "Người trực biết máy chủ đã sẵn sàng trước khi nhập mật khẩu, tránh nhầm lỗi hệ thống thành sai mật khẩu."
+          },
+          {
+            "n": 2,
+            "name": "Tiêu đề đăng nhập",
+            "shows": "Chữ Đăng nhập hệ thống và một câu hướng dẫn.",
+            "purpose": "Xác nhận người dùng đang ở đúng màn hình, câu hướng dẫn nói rõ dùng tài khoản được cấp."
+          },
+          {
+            "n": 3,
+            "name": "Thông báo lỗi",
+            "shows": "Dòng lỗi tiếng Việt, nêu số lần thử còn lại. Chỉ hiện khi có lỗi.",
+            "purpose": "Biết chính xác sai ở đâu và còn bao nhiêu lần trước khi bị khóa. Không hiện lỗi kỹ thuật thô."
+          },
+          {
+            "n": 4,
+            "name": "Ô tài khoản",
+            "shows": "Nhãn TÀI KHOẢN và ô nhập.",
+            "purpose": "Nhập tên đăng nhập. Con trỏ đặt sẵn ở đây khi mở trang."
+          },
+          {
+            "n": 5,
+            "name": "Ô mật khẩu và nút Hiện",
+            "shows": "Nhãn MẬT KHẨU, ô nhập che ký tự và nút Hiện/Ẩn.",
+            "purpose": "Gõ mật khẩu, bấm Hiện để kiểm tra lại khi gõ khó trên bàn phím phòng điều hành."
+          },
+          {
+            "n": 6,
+            "name": "Nút Đăng nhập",
+            "shows": "Nút chính duy nhất của trang. Nhấn Enter ở bất kỳ ô nào cũng kích hoạt.",
+            "purpose": "Gửi thông tin đăng nhập. Trong lúc gửi, các ô bị khóa để tránh gửi hai lần."
+          },
+          {
+            "n": 7,
+            "name": "Ghi chú khóa tài khoản",
+            "shows": "Một dòng nhắc: Enter để đăng nhập, sai 5 lần sẽ khóa 5 phút.",
+            "purpose": "Quy tắc khóa được nói trước, không để người dùng bất ngờ."
+          }
+        ],
+        "caption": "Hình 3. Wireframe trang Đăng nhập"
+      }
+    ],
+    "notes": [
+      "Enter ở bất kỳ ô nào đều gửi form.",
+      "Thông báo lỗi luôn bằng tiếng Việt và nêu số lần thử còn lại."
+    ]
+  },
+  {
+    "id": "dashboard",
+    "title": "Dashboard (Màn hình 1)",
+    "window": "Màn hình 1",
+    "intro": [
+      "Dashboard chỉ làm một việc: cho người trực thấy toàn bộ trạm trên một bản đồ. Số liệu và thao tác chi tiết chỉ xuất hiện khi người trực chọn một node hoặc mở một trang riêng."
+    ],
+    "figures": [
+      {
+        "img": "03_dashboard.png",
+        "regions": [
+          {
+            "n": 1,
+            "name": "Tên trạm và kết nối",
+            "shows": "Mã trạm TRM-HN-001, tên Trạm Nghĩa Đô và chip trạng thái Đã kết nối.",
+            "purpose": "Xác nhận đang xem đúng trạm và đường truyền về trung tâm còn sống."
+          },
+          {
+            "n": 2,
+            "name": "Ô đếm cảnh báo chưa xác nhận",
+            "shows": "Ba ô: Nghiêm trọng, Cao, Trung bình, mỗi ô có hình mức độ và số lượng chưa xác nhận.",
+            "purpose": "Người trực luôn thấy áp lực công việc dù đang xem node nào. Bấm vào mở trang Cảnh báo ở màn hình khác."
+          },
+          {
+            "n": 3,
+            "name": "Nút mở trang riêng",
+            "shows": "Năm nút: Cảnh báo, Thống kê, Giám sát dữ liệu, Camera, Thiết bị, mỗi nút có dấu mở cửa sổ ngoài.",
+            "purpose": "Đường vào mọi trang chi tiết. Mở sang màn hình khác để Dashboard không bị che."
+          },
+          {
+            "n": 4,
+            "name": "Đồng hồ và tài khoản",
+            "shows": "Ngày giờ hiện tại và nút tài khoản (tên, vai trò, Đăng xuất).",
+            "purpose": "Giờ trên Dashboard là mốc chung khi đối chiếu với camera và nhật ký."
+          },
+          {
+            "n": 5,
+            "name": "Bản đồ tuyến",
+            "shows": "Bản đồ toàn trạm: bốn tuyến cống nối về Trạm Trung Tâm, mỗi node là một marker.",
+            "purpose": "Đây là bức tranh chung của tình hình. Mọi thứ khác chỉ hiện khi người trực yêu cầu."
+          },
+          {
+            "n": 6,
+            "name": "Marker node theo hình mức độ",
+            "shows": "Mỗi node là một marker: tròn (bình thường), vuông (trung bình), thoi (cao), tam giác (nghiêm trọng), vòng rỗng (mất kết nối).",
+            "purpose": "Nhìn bản đồ là biết node nào cần chú ý, kể cả khi mất màu. Node bình thường mờ đi để node lỗi nổi lên."
+          },
+          {
+            "n": 7,
+            "name": "Chú giải",
+            "shows": "Năm mức độ với hình và tên.",
+            "purpose": "Giải thích marker mà không phải nhớ."
+          },
+          {
+            "n": 8,
+            "name": "Banner sự cố",
+            "shows": "Dải đỏ ở đáy bản đồ: mức, tên sự cố, node, thời gian và hai nút Xem node, Mở cảnh báo.",
+            "purpose": "Báo ngay sự cố nghiêm trọng chưa xác nhận mà không tự đổi node người trực đang xem."
+          }
+        ],
+        "caption": "Hình 4. Dashboard khi chưa chọn node"
+      },
+      {
+        "img": "04_dashboard_drawer.png",
+        "regions": [
+          {
+            "n": 1,
+            "name": "Thanh đầu (như trang toàn cảnh)",
+            "shows": "Tên trạm, ô đếm cảnh báo, nút mở trang riêng, đồng hồ.",
+            "purpose": "Giữ nguyên khi chọn node để người trực không mất bối cảnh."
+          },
+          {
+            "n": 2,
+            "name": "Bản đồ (vẫn thao tác được)",
+            "shows": "Bản đồ co lại phía trái, tâm tự dịch để node đang chọn không bị che.",
+            "purpose": "Người trực vẫn chọn node khác ngay trên bản đồ, panel bên phải đổi theo."
+          },
+          {
+            "n": 3,
+            "name": "Vòng chọn node",
+            "shows": "Vòng xanh bao quanh node đang xem.",
+            "purpose": "Cho biết panel bên phải đang nói về node nào."
+          },
+          {
+            "n": 4,
+            "name": "Tiêu đề node",
+            "shows": "Tên node, mã, tuyến và trạng thái bằng hình + chữ, kèm nút Đóng.",
+            "purpose": "Xác nhận đúng node. Nút Đóng hoặc phím Esc để quay về bản đồ."
+          },
+          {
+            "n": 5,
+            "name": "Danh sách cảm biến",
+            "shows": "Mỗi dòng: nhãn loại (TEMP, HUM, RAD...), tên, trạng thái và giá trị lớn tự cập nhật.",
+            "purpose": "Đọc nhanh toàn bộ số đo của node. Dòng bất thường có màu và hình mức độ."
+          },
+          {
+            "n": 6,
+            "name": "Camera của node",
+            "shows": "Khung video trực tiếp của camera gắn với node, nhãn Online/Offline và REC. Nếu node không có camera thì hiện thông báo.",
+            "purpose": "Thấy hiện trường ngay cạnh số đo mà không phải mở trang Camera."
+          },
+          {
+            "n": 7,
+            "name": "Nút hành động",
+            "shows": "Hai nút: Xem lại camera (playback) và Quản lý thiết bị.",
+            "purpose": "Từ chi tiết node nhảy sang việc kế tiếp: xem lại đoạn ghi hoặc mở trang Thiết bị đúng node đó."
+          }
+        ],
+        "caption": "Hình 5. Dashboard khi click một node: panel chi tiết hiện bên phải"
+      }
+    ],
+    "notes": [
+      "Panel chi tiết phủ lên bản đồ, bản đồ tự dịch tâm để node không bị che.",
+      "Esc hoặc nút Đóng quay lại toàn cảnh.",
+      "Banner sự cố không tự đổi node đang xem, để không làm mất ngữ cảnh khi người trực đang xử lý việc khác."
+    ]
+  },
+  {
+    "id": "alerts",
+    "title": "Cảnh báo và sự cố",
+    "window": "Màn hình 2",
+    "intro": [
+      "Nơi người trực xử lý sự cố từ lúc phát sinh đến lúc đóng. Bố cục là danh sách bên trái và chi tiết bên phải để vừa xử lý vừa không mất hàng đợi."
+    ],
+    "figures": [
+      {
+        "img": "05_alerts.png",
+        "regions": [
+          {
+            "n": 1,
+            "name": "Tiêu đề và xuất CSV",
+            "shows": "Tên trang, một dòng mô tả cách xếp hàng đợi, nút Xuất CSV, chỉ báo cập nhật và đồng hồ.",
+            "purpose": "Biết đang ở đúng trang và dữ liệu còn sống. Xuất CSV lấy đúng các dòng đang lọc."
+          },
+          {
+            "n": 2,
+            "name": "Năm ô đếm kiêm bộ lọc",
+            "shows": "Chưa xác nhận, rồi Nghiêm trọng, Cao, Trung bình, Thấp (đang mở). Mỗi ô có hình mức độ và số.",
+            "purpose": "Vừa là số đếm vừa là bộ lọc: một cú bấm để chỉ xem mức đó, bấm lần nữa để bỏ lọc."
+          },
+          {
+            "n": 3,
+            "name": "Thanh lọc",
+            "shows": "Khoảng thời gian (Hôm nay, 7 ngày, 30 ngày, Tất cả), trạng thái, tuyến, ô tìm kiếm, Xóa bộ lọc và nút Xác nhận đã chọn.",
+            "purpose": "Thu hẹp hàng đợi theo tình huống. Nút xác nhận hàng loạt chỉ bật khi có dòng được chọn."
+          },
+          {
+            "n": 4,
+            "name": "Bảng hàng đợi",
+            "shows": "Mỗi dòng: ô chọn, mức độ, tên sự cố, vị trí (tuyến + node), thời gian kèm số phút trước, trạng thái. Chưa xác nhận luôn nằm trên cùng.",
+            "purpose": "Là nơi làm việc chính. Xếp theo: chưa xác nhận trước, mức cao trước, mới trước, để sự cố nghiêm trọng không bị đẩy xuống."
+          },
+          {
+            "n": 5,
+            "name": "Cột thao tác nhanh",
+            "shows": "Nút Xác nhận ngay trên dòng chưa xác nhận, kèm vạch đỏ ở mép trái dòng.",
+            "purpose": "Xác nhận một cảnh báo là việc làm hàng chục lần mỗi ca nên không hỏi lại, không mở hộp thoại."
+          },
+          {
+            "n": 6,
+            "name": "Chân bảng",
+            "shows": "Đếm số dòng hiển thị trên tổng, nhắc phím tắt: mũi tên chọn dòng, phím A xác nhận.",
+            "purpose": "Giúp người trực thao tác bằng bàn phím khi tay đang bận."
+          },
+          {
+            "n": 7,
+            "name": "Tiến trình và hành động chính",
+            "shows": "Mức, tên sự cố, thanh tiến trình 5 bước (Chưa xác nhận đến Đã đóng) và một nút hành động chính đổi nhãn theo bước.",
+            "purpose": "Cho biết đang ở bước nào và bước tiếp theo là gì. Chỉ có một nút đúng ở một vị trí cố định."
+          },
+          {
+            "n": 8,
+            "name": "Camera và cảm biến",
+            "shows": "Đoạn ghi camera tại thời điểm cảnh báo và các số đo của node.",
+            "purpose": "Đủ bằng chứng để quyết định xử lý mà không phải mở thêm trang."
+          },
+          {
+            "n": 9,
+            "name": "Nhật ký và ghi chú",
+            "shows": "Dòng thời gian các lần chuyển trạng thái, người thực hiện, và ô thêm ghi chú.",
+            "purpose": "Lưu vết ai làm gì lúc nào để bàn giao ca và truy lại sau sự cố."
+          }
+        ],
+        "caption": "Hình 6. Wireframe trang Cảnh báo và sự cố"
+      }
+    ],
+    "notes": [
+      "Quy trình 5 bước: Chưa xác nhận, Đã xác nhận, Đang xử lý, Đã giải quyết, Đã đóng.",
+      "Trạng thái rỗng phân biệt hai trường hợp: chưa có cảnh báo nào, và không có cảnh báo khớp bộ lọc."
+    ]
+  },
+  {
+    "id": "analytics",
+    "title": "Phân tích và báo cáo",
+    "window": "Màn hình 2",
+    "intro": [
+      "Trang chỉ để xem số liệu và xuất báo cáo, không có thao tác xử lý. Mọi số đều lấy từ dữ liệu thật của trạm, không trộn dữ liệu mẫu."
+    ],
+    "figures": [
+      {
+        "img": "06_analytics.png",
+        "regions": [
+          {
+            "n": 1,
+            "name": "Tiêu đề và xuất báo cáo",
+            "shows": "Tên trang, mô tả (chỉ thống kê), nhãn nguồn dữ liệu, nút Xuất Excel và Xuất PDF.",
+            "purpose": "Nói rõ trang này chỉ để xem số, không có thao tác xử lý. Xuất báo cáo cho cấp trên."
+          },
+          {
+            "n": 2,
+            "name": "Thanh lọc",
+            "shows": "Khoảng thời gian (24 giờ, 7 ngày, 30 ngày), hộp So sánh kỳ trước, lọc tuyến và mức độ, liên kết sang trang Cảnh báo.",
+            "purpose": "Chọn phạm vi thống kê chỉ với vài lựa chọn. Liên kết đưa người xem về dữ liệu gốc khi cần chi tiết."
+          },
+          {
+            "n": 3,
+            "name": "Sáu chỉ số chính (KPI)",
+            "shows": "Tổng cảnh báo, Nghiêm trọng (kèm chênh lệch so với kỳ trước bằng hình + chữ), Đang mở, Xác nhận trung bình, Xử lý trung bình, Node trực tuyến.",
+            "purpose": "Trả lời nhanh: tình hình kỳ này tốt hơn hay tệ hơn, ứng phó nhanh hay chậm. Hai số thời gian đo hiệu quả của đội trực."
+          },
+          {
+            "n": 4,
+            "name": "Xu hướng cảnh báo",
+            "shows": "Cột xếp chồng theo ngày (hoặc theo giờ với 24 giờ), chia theo bốn mức độ.",
+            "purpose": "Thấy cảnh báo tăng giảm theo thời gian và mức nào chiếm nhiều."
+          },
+          {
+            "n": 5,
+            "name": "Top node phát sinh cảnh báo",
+            "shows": "Bảy node có nhiều cảnh báo nhất: mã node, thanh ngang, số lượng và hình mức độ cao nhất của node.",
+            "purpose": "Chỉ ra điểm nóng cần kiểm tra hoặc bảo trì trước."
+          },
+          {
+            "n": 6,
+            "name": "Nhịp cảnh báo theo giờ và thứ",
+            "shows": "Lưới 7 ngày trong tuần nhân 24 giờ. Ô đậm hơn là nhiều cảnh báo hơn, số ghi ngay trong ô.",
+            "purpose": "Phát hiện giờ cao điểm để bố trí ca trực. Số trong ô để đọc chính xác, không phụ thuộc màu."
+          },
+          {
+            "n": 7,
+            "name": "Cơ cấu mức độ",
+            "shows": "Thanh ngang chia tỉ lệ bốn mức độ, kèm bảng số lượng và phần trăm.",
+            "purpose": "Cho biết cảnh báo chủ yếu nghiêm trọng hay chỉ là nhiễu mức thấp."
+          }
+        ],
+        "caption": "Hình 7. Wireframe trang Phân tích và báo cáo"
+      }
+    ],
+    "notes": [
+      "Khi kỳ trước không có dữ liệu, ô so sánh ghi Chưa đủ dữ liệu kỳ trước thay vì so với 0.",
+      "Biểu đồ 12 phút gần nhất và bảng lịch sử đã bỏ khỏi trang này vì thuộc về vận hành (đã có trang Cảnh báo)."
+    ]
+  },
+  {
+    "id": "sensors",
+    "title": "Giám sát cảm biến",
+    "window": "Màn hình 2",
+    "intro": [
+      "Bảng nhiều biểu đồ để theo dõi số đo cảm biến theo thời gian thực. Mặc định đưa cảm biến bất thường lên đầu, vì với hàng trăm cảm biến người trực không thể tự dò."
+    ],
+    "figures": [
+      {
+        "img": "07_sensors.png",
+        "regions": [
+          {
+            "n": 1,
+            "name": "Tiêu đề và thanh công cụ",
+            "shows": "Tên trang, số ô đang hiển thị và số bất thường, chọn bố cục (2x2, 3x3, 4x3), chọn khoảng thời gian (5 phút, 1 giờ, 24 giờ), nút Lấp đầy bằng cảm biến bất thường.",
+            "purpose": "Chọn cách xem. Nút Lấp đầy tự đưa cảm biến bất thường lên bảng thay vì để người trực tự dò trong hàng trăm cảm biến."
+          },
+          {
+            "n": 2,
+            "name": "Danh sách cảm biến theo node",
+            "shows": "Ô tìm kiếm và danh sách gom theo node, mỗi cảm biến có ô tick, nhãn loại, trạng thái. Node có cảm biến bất thường tự mở sẵn.",
+            "purpose": "Chọn cảm biến nào lên bảng. Gom theo node để biết cảm biến nào cùng một vị trí."
+          },
+          {
+            "n": 3,
+            "name": "Lưới thẻ cảm biến",
+            "shows": "Lưới các thẻ biểu đồ theo bố cục đã chọn. Cảm biến bất thường xếp đầu tiên.",
+            "purpose": "Theo dõi nhiều cảm biến cùng lúc. Mặc định là những cảm biến cần chú ý nhất."
+          },
+          {
+            "n": 4,
+            "name": "Một thẻ cảm biến",
+            "shows": "Mỗi thẻ gồm tên cảm biến, node, giá trị lớn, trạng thái và biểu đồ có đường ngưỡng (xem Hình 9).",
+            "purpose": "Một thẻ đọc được trong một cái nhìn: số hiện tại, đang ở mức nào, xu hướng ra sao."
+          },
+          {
+            "n": 5,
+            "name": "Ô trống",
+            "shows": "Ô nét đứt ghi Tick chọn cảm biến ở danh sách.",
+            "purpose": "Cho biết còn chỗ trống và cách điền, không để khoảng trống khó hiểu."
+          }
+        ],
+        "caption": "Hình 8. Wireframe trang Giám sát cảm biến"
+      },
+      {
+        "img": "08_sensor_card.png",
+        "regions": [
+          {
+            "n": 1,
+            "name": "Nhãn loại, tên và node",
+            "shows": "Nhãn TEMP/HUM/RAD, tên cảm biến, mã node và tên node.",
+            "purpose": "Biết đang xem cảm biến nào ở đâu."
+          },
+          {
+            "n": 2,
+            "name": "Nút phóng to và bỏ khỏi bảng",
+            "shows": "Hai nút luôn hiện: phóng to toàn màn hình và bỏ thẻ khỏi bảng.",
+            "purpose": "Không ẩn tới khi rê chuột, để thao tác được cả khi đang gấp. Esc thu nhỏ."
+          },
+          {
+            "n": 3,
+            "name": "Giá trị lớn và đơn vị",
+            "shows": "Số đo hiện tại cỡ chữ lớn kèm đơn vị.",
+            "purpose": "Con số quan trọng nhất của thẻ, đọc được từ xa."
+          },
+          {
+            "n": 4,
+            "name": "Trạng thái bằng hình và chữ",
+            "shows": "Hình mức độ và nhãn chữ (Bình thường, Cao, Nghiêm trọng, Mất kết nối).",
+            "purpose": "Nói số này tốt hay xấu mà không bắt người trực tự so với ngưỡng."
+          },
+          {
+            "n": 5,
+            "name": "Biểu đồ",
+            "shows": "Đường giá trị theo khoảng thời gian đã chọn.",
+            "purpose": "Cho biết xu hướng đang đi lên, đi xuống hay ổn định."
+          },
+          {
+            "n": 6,
+            "name": "Đường ngưỡng cảnh báo",
+            "shows": "Đường đứt ngang ghi giá trị ngưỡng cảnh báo.",
+            "purpose": "Thấy ngay giá trị còn cách ngưỡng bao xa."
+          },
+          {
+            "n": 7,
+            "name": "Đường ngưỡng khẩn cấp",
+            "shows": "Đường đứt ngang ghi giá trị ngưỡng khẩn cấp.",
+            "purpose": "Đo khoảng cách tới mức nguy hiểm nhất."
+          },
+          {
+            "n": 8,
+            "name": "Trục thời gian",
+            "shows": "Nhãn mốc đầu (ví dụ -1 giờ) và Hiện tại. Khi mất kết nối thì thay biểu đồ bằng dòng thông báo.",
+            "purpose": "Biết dữ liệu trải trong bao lâu. Cảm biến mất kết nối không vẽ đường phẳng để khỏi tưởng là ổn định."
+          }
+        ],
+        "caption": "Hình 9. Giải phẫu một thẻ cảm biến"
+      }
+    ],
+    "notes": [
+      "Khoảng thời gian chọn theo thời gian thực (5 phút, 1 giờ, 24 giờ), không theo số điểm.",
+      "Mỗi node mất kết nối chỉ chiếm một thẻ, không phải một thẻ cho mỗi cảm biến.",
+      "Esc thu nhỏ thẻ đang phóng to."
+    ]
+  },
+  {
+    "id": "camera",
+    "title": "Camera giám sát",
+    "window": "Màn hình 3",
+    "intro": [
+      "Lưới camera trực tiếp. Nguyên tắc quan trọng nhất: khi có sự cố, hình ảnh được ưu tiên, không bao giờ bị thay bằng chữ."
+    ],
+    "figures": [
+      {
+        "img": "09_camera.png",
+        "regions": [
+          {
+            "n": 1,
+            "name": "Tiêu đề và chọn bố cục",
+            "shows": "Tên trang, số camera hoạt động trên tổng, nhóm nút chọn bố cục 1x1, 2x2, 3x3, 4x4 (nút đang chọn được tô).",
+            "purpose": "Chọn số ô hiển thị. Nút đang chọn luôn rõ ràng để biết đang ở bố cục nào."
+          },
+          {
+            "n": 2,
+            "name": "Banner sự cố",
+            "shows": "Dải đỏ: mức, tên sự cố, camera liên quan và nút Xem ngay. Ghi rõ video vẫn phát ở ô đầu tiên.",
+            "purpose": "Báo sự cố nhưng không làm mất luồng hình. Xem ngay phóng to camera đang cảnh báo."
+          },
+          {
+            "n": 3,
+            "name": "Danh sách camera",
+            "shows": "Camera xếp theo mức: đang cảnh báo trước, rồi hoạt động, rồi mất kết nối, mỗi camera có hình trạng thái và nhãn đang xem. Thu gọn được.",
+            "purpose": "Chọn thêm camera vào ô trống. Camera cảnh báo luôn ở đầu danh sách."
+          },
+          {
+            "n": 4,
+            "name": "Ô camera cảnh báo",
+            "shows": "Khung video trực tiếp với viền đỏ, hình tam giác và nhãn CẢNH BÁO. Camera cảnh báo được ghim vào ô đầu và không bao giờ mất hình.",
+            "purpose": "Đúng lúc có sự cố, hình ảnh được ưu tiên chứ không bị thay bằng chữ."
+          },
+          {
+            "n": 5,
+            "name": "Thanh điều khiển của ô",
+            "shows": "Hàng nút luôn hiện ở chân mỗi ô: Ghi hình, Chụp ảnh, Phóng to, cùng thông số luồng.",
+            "purpose": "Không ẩn tới khi rê chuột. Chụp ảnh lưu vào Thư viện ảnh. Thông số chỉ hiện khi lấy được từ luồng thật."
+          },
+          {
+            "n": 6,
+            "name": "Ô camera thường",
+            "shows": "Khung video trực tiếp, tên camera, trạng thái Online kèm các nút điều khiển.",
+            "purpose": "Giám sát bình thường nhiều camera cùng lúc."
+          },
+          {
+            "n": 7,
+            "name": "Ô trống",
+            "shows": "Ô nét đứt ghi Chọn camera ở danh sách bên trái.",
+            "purpose": "Cho biết còn chỗ và cách điền."
+          }
+        ],
+        "caption": "Hình 10. Wireframe trang Camera giám sát (bố cục 2x2)"
+      }
+    ],
+    "notes": [
+      "Toàn màn hình có nút chọn chất lượng SD, VGA, HD với trạng thái chọn rõ, Esc để thu nhỏ.",
+      "Thông số kỹ thuật (độ phân giải, fps) chỉ hiện khi lấy được từ luồng thật, nếu không thì hiện dấu gạch."
+    ]
+  },
+  {
+    "id": "gallery",
+    "title": "Thư viện ảnh camera",
+    "window": "Màn hình 3",
+    "intro": [
+      "Nơi tra cứu ảnh đã chụp, phục vụ điều tra sau sự cố. Hai điều quan trọng nhất: đúng khoảng thời gian và duyệt ảnh nhanh."
+    ],
+    "figures": [
+      {
+        "img": "10_gallery.png",
+        "regions": [
+          {
+            "n": 1,
+            "name": "Tiêu đề và số lượng",
+            "shows": "Tên trang và số ảnh trong khoảng đã chọn.",
+            "purpose": "Biết kết quả lọc có bao nhiêu ảnh trước khi duyệt."
+          },
+          {
+            "n": 2,
+            "name": "Bộ lọc",
+            "shows": "Chọn camera, Từ ngày, Đến hết ngày (tính cả ngày cuối) và nút Đặt lại.",
+            "purpose": "Khoanh vùng ảnh cần điều tra. Đến hết ngày bảo đảm không bỏ sót ngày kết thúc."
+          },
+          {
+            "n": 3,
+            "name": "Lưới ảnh",
+            "shows": "Lưới ảnh thu nhỏ co giãn theo màn hình, mỗi ảnh có mã camera, node và thời gian đầy đủ cả năm.",
+            "purpose": "Duyệt nhiều ảnh cùng lúc. Mật độ tăng theo kích thước màn hình."
+          },
+          {
+            "n": 4,
+            "name": "Một ảnh",
+            "shows": "Hình thu nhỏ, mã camera, node, giờ chụp. Bấm để mở ảnh gốc.",
+            "purpose": "Nhận biết ảnh thuộc camera và thời điểm nào mà không phải mở."
+          },
+          {
+            "n": 5,
+            "name": "Phân trang",
+            "shows": "Nút Trước, các số trang, nút Tiếp. Nút vô hiệu ở đầu và cuối. Đổi bộ lọc thì về trang 1.",
+            "purpose": "Duyệt tập ảnh lớn có kiểm soát và biết đang ở đâu."
+          }
+        ],
+        "caption": "Hình 11. Wireframe trang Thư viện ảnh"
+      },
+      {
+        "img": "11_gallery_lightbox.png",
+        "regions": [
+          {
+            "n": 1,
+            "name": "Thanh thông tin",
+            "shows": "Mã camera, node, thời gian chụp, vị trí ảnh trong tập (ví dụ ảnh 4/53).",
+            "purpose": "Biết đang xem ảnh nào trong tập kết quả."
+          },
+          {
+            "n": 2,
+            "name": "Nút trước và sau",
+            "shows": "Nút Trước và Sau (phím mũi tên trái phải) ở hai bên khung ảnh.",
+            "purpose": "Lướt ảnh liên tiếp khi điều tra mà không phải đóng mở."
+          },
+          {
+            "n": 3,
+            "name": "Ảnh gốc",
+            "shows": "Ảnh gốc kích thước lớn.",
+            "purpose": "Quan sát chi tiết hiện trường làm bằng chứng."
+          },
+          {
+            "n": 4,
+            "name": "Tải xuống và Đóng",
+            "shows": "Nút Tải xuống và nút Đóng (Esc).",
+            "purpose": "Lưu ảnh làm tài liệu hoặc quay lại lưới."
+          }
+        ],
+        "caption": "Hình 12. Khung xem ảnh gốc khi bấm vào một ảnh"
+      }
+    ],
+    "notes": [
+      "Hai trạng thái rỗng: chưa chọn gì, và không có ảnh trong khoảng đã chọn.",
+      "Duyệt ảnh bằng phím mũi tên, đóng bằng Esc."
+    ]
+  },
+  {
+    "id": "devices",
+    "title": "Quản lý thiết bị",
+    "window": "Màn hình 2",
+    "intro": [
+      "Quản lý toàn bộ hạ tầng: node, cảm biến, camera, và tiếp nhận thiết bị mới xin vào mạng."
+    ],
+    "figures": [
+      {
+        "img": "12_devices.png",
+        "regions": [
+          {
+            "n": 1,
+            "name": "Tiêu đề, chuyển tab và nút chính",
+            "shows": "Tên trang, hai tab Danh sách node và Yêu cầu tham gia (kèm số lượng), nút Xuất báo cáo, nút Đăng ký thiết bị.",
+            "purpose": "Hai công việc của quản trị thiết bị: duyệt hạ tầng đang có và tiếp nhận thiết bị mới."
+          },
+          {
+            "n": 2,
+            "name": "Năm ô đếm trạng thái",
+            "shows": "Tổng node, Hoạt động, Cảnh báo, Lỗi, Ngoại tuyến, mỗi ô có hình mức độ.",
+            "purpose": "Sức khỏe của hạ tầng trong một cái nhìn."
+          },
+          {
+            "n": 3,
+            "name": "Thanh lọc",
+            "shows": "Ô tìm kiếm, lọc loại (có camera, chỉ cảm biến), lọc tuyến, nhóm nút trạng thái (Tất cả, Hoạt động, Cảnh báo, Lỗi, Ngoại tuyến).",
+            "purpose": "Thu hẹp danh sách. Các bộ lọc tác động trực tiếp vào bảng bên dưới."
+          },
+          {
+            "n": 4,
+            "name": "Bảng node",
+            "shows": "Mỗi dòng một node: tên và mã, tuyến, thiết bị gắn kèm (số cảm biến, camera), trạng thái bằng hình và chữ. Không phân trang, cuộn để xem tiếp.",
+            "purpose": "Danh sách đầy đủ hạ tầng. Mật độ cao để tận dụng màn hình lớn."
+          },
+          {
+            "n": 5,
+            "name": "Node bất thường xếp đầu",
+            "shows": "Node Lỗi, Cảnh báo, Ngoại tuyến được xếp lên đầu bảng.",
+            "purpose": "Người vào trang này thường để tìm cái gì đang hỏng, không phải để duyệt theo mã."
+          },
+          {
+            "n": 6,
+            "name": "Chi tiết node",
+            "shows": "Tên node, mã, tuyến, trạng thái, danh sách cảm biến kèm giá trị và camera gắn kèm.",
+            "purpose": "Xem đầy đủ một node mà không rời bảng."
+          },
+          {
+            "n": 7,
+            "name": "Nút Trên bản đồ, Chỉnh sửa, Xóa node",
+            "shows": "Ba nút. Xóa node bắt gõ lại mã node và nêu rõ số cảm biến, camera sẽ bị gỡ.",
+            "purpose": "Thao tác khó đảo ngược nên cần xác nhận mạnh nhất hệ thống."
+          }
+        ],
+        "caption": "Hình 13. Wireframe tab Danh sách node"
+      },
+      {
+        "img": "13_devices_join.png",
+        "regions": [
+          {
+            "n": 1,
+            "name": "Tab Yêu cầu tham gia có huy hiệu",
+            "shows": "Tab đang chọn kèm số yêu cầu chờ xử lý.",
+            "purpose": "Báo có thiết bị mới chờ duyệt ngay cả khi người dùng đang ở tab khác."
+          },
+          {
+            "n": 2,
+            "name": "Thông báo kết quả",
+            "shows": "Dải thông báo thành công hoặc lỗi (ví dụ Node ID đã được dùng). Viền xanh khi thành công, đỏ khi lỗi.",
+            "purpose": "Người dùng luôn biết thao tác vừa rồi thành công hay không, không để lỗi im lặng."
+          },
+          {
+            "n": 3,
+            "name": "Bảng yêu cầu",
+            "shows": "Mỗi dòng: mã phần cứng, giờ gửi, ô Node ID, nút Phê duyệt, nút Từ chối.",
+            "purpose": "Nơi duyệt từng thiết bị mới trước khi cho vào mạng."
+          },
+          {
+            "n": 4,
+            "name": "Ô Node ID có kiểm tra",
+            "shows": "Ô nhập số kèm gợi ý ID còn trống. Hệ thống kiểm tra 1 đến 254 và không trùng.",
+            "purpose": "Node ID trùng làm hai thiết bị ghi đè dữ liệu nhau nên được chặn trước khi phê duyệt."
+          },
+          {
+            "n": 5,
+            "name": "Nút Phê duyệt và Từ chối",
+            "shows": "Phê duyệt (nút chính) và Từ chối (nút cảnh báo).",
+            "purpose": "Hai quyết định đối lập, tách bạch bằng kiểu nút."
+          },
+          {
+            "n": 6,
+            "name": "Hộp thoại xác nhận",
+            "shows": "Phê duyệt: nêu mã phần cứng sẽ nhận Node ID nào. Từ chối: bắt chọn lý do để ghi vào nhật ký.",
+            "purpose": "Hai hành động đều ảnh hưởng mạng nên cần xác nhận trước khi thực hiện."
+          }
+        ],
+        "caption": "Hình 14. Wireframe tab Yêu cầu tham gia"
+      }
+    ],
+    "notes": [
+      "Mọi bộ lọc đều tác động vào bảng.",
+      "Chỉ xóa node mới bắt gõ lại mã node, vì thao tác này kéo theo cảm biến và camera."
+    ]
+  },
+  {
+    "id": "config",
+    "title": "Cấu hình trạm",
+    "window": "Màn hình 2",
+    "intro": [
+      "Thiết lập thông tin trạm và kết nối trung tâm. Trang ít được sửa nên cho thấy rõ sắp đổi gì trước khi lưu."
+    ],
+    "figures": [
+      {
+        "img": "14_config.png",
+        "regions": [
+          {
+            "n": 1,
+            "name": "Tiêu đề",
+            "shows": "Tên trang và một câu mô tả.",
+            "purpose": "Nói rõ trang dùng để thiết lập thông tin trạm và kết nối trung tâm."
+          },
+          {
+            "n": 2,
+            "name": "Thông tin cơ bản",
+            "shows": "Bốn ô: Mã trạm, Tên trạm, Khu vực, Tuyến (đánh dấu bắt buộc).",
+            "purpose": "Danh tính của trạm trên toàn hệ thống."
+          },
+          {
+            "n": 3,
+            "name": "Thông tin liên hệ",
+            "shows": "Hai ô: Người phụ trách, Số điện thoại hoặc Hotline.",
+            "purpose": "Để trung tâm biết gọi ai khi trạm có sự cố."
+          },
+          {
+            "n": 4,
+            "name": "Kết nối trung tâm",
+            "shows": "Một ô URL Trung tâm và nhãn cảnh báo Thay đổi ảnh hưởng toàn trạm.",
+            "purpose": "Trường nguy hiểm nhất nên được đánh dấu trước, và có xác nhận riêng khi lưu."
+          },
+          {
+            "n": 5,
+            "name": "Báo lỗi ngay dưới ô",
+            "shows": "Dòng chữ đỏ dưới ô sai (Bắt buộc, URL phải bắt đầu bằng http...).",
+            "purpose": "Chỉ đúng ô nào sai, không gộp thành một lỗi chung."
+          },
+          {
+            "n": 6,
+            "name": "Thay đổi chưa lưu",
+            "shows": "Danh sách từng trường đã sửa với giá trị cũ gạch ngang và giá trị mới.",
+            "purpose": "Cho thấy chính xác sắp lưu những gì."
+          },
+          {
+            "n": 7,
+            "name": "Nút Hoàn tác và Lưu",
+            "shows": "Hoàn tác (bỏ mọi thay đổi) và Lưu cấu hình. Lưu chỉ bật khi có thay đổi và hợp lệ.",
+            "purpose": "Nút lưu nằm ngay cạnh bảng thay đổi, luôn trong tầm mắt."
+          },
+          {
+            "n": 8,
+            "name": "Hộp thoại đổi URL trung tâm",
+            "shows": "Khi lưu có đổi URL: hộp thoại nêu URL cũ, URL mới và hậu quả ứng dụng sẽ tải lại.",
+            "purpose": "Chỉ trường này có thể làm trạm mất liên lạc với trung tâm nên chỉ nó cần xác nhận thêm."
+          }
+        ],
+        "caption": "Hình 15. Wireframe trang Cấu hình trạm"
+      }
+    ],
+    "notes": [
+      "Nút Lưu chỉ bật khi có thay đổi và tất cả ô hợp lệ.",
+      "Thông báo lưu thành công tự tắt sau vài giây."
+    ]
+  },
+  {
+    "id": "users",
+    "title": "Quản trị người dùng",
+    "window": "Màn hình 2",
+    "intro": [
+      "Quản lý tài khoản và phân quyền. Các thao tác khẩn như khóa tài khoản làm được ngay trên dòng, kèm chốt chặn để không tự khóa hệ thống."
+    ],
+    "figures": [
+      {
+        "img": "15_users.png",
+        "regions": [
+          {
+            "n": 1,
+            "name": "Tiêu đề, tab và nút chính",
+            "shows": "Tên trang, hai tab Người dùng và Phân quyền, nút Nhật ký thao tác, nút Thêm người dùng.",
+            "purpose": "Hai mặt của quản trị: ai có tài khoản và mỗi vai trò làm được gì."
+          },
+          {
+            "n": 2,
+            "name": "Thanh lọc",
+            "shows": "Ô tìm kiếm tên hoặc tài khoản và chọn vai trò.",
+            "purpose": "Tìm nhanh một người trong danh sách."
+          },
+          {
+            "n": 3,
+            "name": "Bảng người dùng",
+            "shows": "Mỗi dòng: tên, tài khoản, vai trò, số quyền, lần đăng nhập gần nhất, trạng thái (hình + chữ).",
+            "purpose": "Danh sách tài khoản đầy đủ để rà soát."
+          },
+          {
+            "n": 4,
+            "name": "Khóa, Sửa, Xóa ngay trên dòng",
+            "shows": "Ba nút trên mỗi dòng. Khóa và Xóa đều có xác nhận. Có chốt chặn: không khóa quản trị viên cuối cùng, không xóa chính mình.",
+            "purpose": "Khóa tài khoản là việc khẩn cấp nên làm được bằng một cú bấm. Chốt chặn ngăn tự khóa hệ thống."
+          },
+          {
+            "n": 5,
+            "name": "Nhật ký thao tác (drawer)",
+            "shows": "Cột bên phải liệt kê thao tác: giờ, người thực hiện, việc đã làm. Chỉ hiện khi bấm nút Nhật ký thao tác.",
+            "purpose": "Tra cứu ai làm gì ngay cạnh bảng mà không che bảng."
+          }
+        ],
+        "caption": "Hình 16. Wireframe tab Người dùng (đang mở nhật ký thao tác)"
+      },
+      {
+        "img": "16_users_matrix.png",
+        "regions": [
+          {
+            "n": 1,
+            "name": "Tab Phân quyền",
+            "shows": "Tab đang chọn, ghi chú Vai trò hệ thống không sửa được.",
+            "purpose": "Phân biệt vai trò gốc của hệ thống với vai trò tự tạo."
+          },
+          {
+            "n": 2,
+            "name": "Ma trận quyền và vai trò",
+            "shows": "Hàng là quyền (Xem giám sát, Xem chi tiết và điều khiển thiết bị, Báo cáo và thống kê, Quản trị hệ thống), cột là vai trò, ô ghi Có hoặc Không bằng hình + chữ.",
+            "purpose": "Cho thấy vai trò nào làm được gì trong một cái nhìn, thứ mà con số '3 quyền' không nói được."
+          },
+          {
+            "n": 3,
+            "name": "Hàng số người dùng",
+            "shows": "Dòng cuối ghi số người dùng của mỗi vai trò.",
+            "purpose": "Biết thay đổi quyền của một vai trò sẽ ảnh hưởng bao nhiêu người."
+          }
+        ],
+        "caption": "Hình 17. Wireframe tab Phân quyền"
+      }
+    ],
+    "notes": [
+      "Hộp thoại thêm hoặc sửa báo lỗi ngay trong hộp: thiếu họ tên, tài khoản trùng, mật khẩu dưới 6 ký tự (cả khi tạo mới).",
+      "Bảng vai trò hiển thị tập quyền, không chỉ số lượng quyền."
+    ]
+  }
+]
