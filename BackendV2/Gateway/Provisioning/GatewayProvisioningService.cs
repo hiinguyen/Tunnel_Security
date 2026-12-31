@@ -20,8 +20,12 @@ public sealed record PendingGateway(
     string HardwareId, string? Mac, string? Ip, string? Version, DateTimeOffset FirstSeen, DateTimeOffset LastSeen,
     int? ExistingLineId = null);
 
-/// <summary>Bản tin <c>ts/prov/{hwId}/resp</c> gửi NM. <see cref="Username"/>/<see cref="Password"/> chỉ có khi bật Dynamic Security.</summary>
-public sealed record ProvisionResponse(string Status, int? LineId, string? Name, string? Username, string? Password);
+/// <summary>
+/// Bản tin <c>ts/prov/{hwId}/resp</c> gửi NM. <see cref="Username"/>/<see cref="Password"/> chỉ có khi bật Dynamic Security.
+/// <see cref="StationCode"/> là mã trạm (<c>Station:Id</c>) để Gateway dựng chủ đề <c>usms/{station}/gw/{line}/...</c>; chỉ có khi duyệt.
+/// </summary>
+public sealed record ProvisionResponse(
+    string Status, int? LineId, string? Name, string? Username, string? Password, string? StationCode = null);
 
 /// <summary>
 /// Cấp tuyến cho NM (docs mục 4.4): NM gửi yêu cầu, operator duyệt (hoặc tự duyệt khi phát triển),
@@ -43,6 +47,7 @@ public sealed class GatewayProvisioningService : BackgroundService
     private readonly DeviceHealthService _health;
     private readonly RealtimeNotifier _notifier;
     private readonly GatewayOptions _options;
+    private readonly string _stationCode;
     private readonly TimeProvider _time;
     private readonly ILogger<GatewayProvisioningService> _logger;
     private readonly ConcurrentDictionary<string, PendingGateway> _pending = new();
@@ -61,6 +66,7 @@ public sealed class GatewayProvisioningService : BackgroundService
         DeviceHealthService health,
         RealtimeNotifier notifier,
         IOptions<GatewayOptions> options,
+        IOptions<StationOptions> station,
         TimeProvider time,
         ILogger<GatewayProvisioningService> logger)
     {
@@ -71,6 +77,7 @@ public sealed class GatewayProvisioningService : BackgroundService
         _health = health;
         _notifier = notifier;
         _options = options.Value;
+        _stationCode = station.Value.Id;
         _time = time;
         _logger = logger;
     }
@@ -298,7 +305,7 @@ public sealed class GatewayProvisioningService : BackgroundService
         }
 
         await PublishResponseAsync(line.GatewayHardwareId, new ProvisionResponse(
-            "approved", line.Id, line.Name, password is null ? null : DynamicSecurityClient.LineUsername(line.Id), password), ct);
+            "approved", line.Id, line.Name, password is null ? null : DynamicSecurityClient.LineUsername(line.Id), password, _stationCode), ct);
     }
 
     private Task PublishResponseAsync(string hardwareId, ProvisionResponse response, CancellationToken ct) =>

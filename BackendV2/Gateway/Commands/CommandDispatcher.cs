@@ -13,14 +13,18 @@ public enum CommandStatus
     /// <summary>Lệnh phát cho toàn tuyến (Node ID 255), không chờ phản hồi từng node.</summary>
     Broadcast,
 
-    TimedOut,
+    /// <summary>
+    /// Hết hạn chờ mà không có phản hồi: lệnh có thể đã hoặc chưa thực hiện ("chưa rõ"). Station không tự gửi lại
+    /// (Tệp 00 Mục 5.1); người dùng tự quyết định gửi lệnh mới.
+    /// </summary>
+    Unknown,
     NotConnected
 }
 
 public sealed record CommandOutcome(CommandStatus Status, int Attempts, byte[]? Payload = null, CommandResultCode? Result = null);
 
 /// <summary>
-/// Gửi lệnh xuống node qua <c>ts/{line}/n/{node}/down</c> và chờ phản hồi cùng mã lệnh (docs mục 4.6).
+/// Gửi lệnh xuống node qua <c>ts/{line}/n/{node}/down</c> đúng một lần và chờ phản hồi cùng mã lệnh (docs mục 4.6).
 /// Khung không có mã giao dịch nên mỗi (tuyến, node, mã lệnh) chỉ có một lệnh đang chờ; các lệnh sau xếp hàng.
 /// Khóa theo node nên các tuyến/node độc lập không chặn nhau.
 /// </summary>
@@ -30,7 +34,6 @@ public sealed class CommandDispatcher
     private readonly TimeProvider _time;
     private readonly ILogger<CommandDispatcher> _logger;
     private readonly TimeSpan _timeout;
-    private readonly int _maxAttempts;
     private readonly ConcurrentDictionary<(int, byte, NodeCommand), SemaphoreSlim> _locks = new();
     private readonly ConcurrentDictionary<(int, byte, NodeCommand), TaskCompletionSource<byte[]>> _waiting = new();
 
@@ -41,7 +44,6 @@ public sealed class CommandDispatcher
         _time = time;
         _logger = logger;
         _timeout = TimeSpan.FromSeconds(options.Value.CommandTimeoutSeconds);
-        _maxAttempts = Math.Max(1, options.Value.CommandMaxAttempts);
     }
 
     public async Task<CommandOutcome> SendAsync(int lineId, byte nodeId, NodeCommand command, byte[] payload, CancellationToken ct)
@@ -61,33 +63,29 @@ public sealed class CommandDispatcher
         await gate.WaitAsync(ct);
         try
         {
-            for (var attempt = 1; attempt <= _maxAttempts; attempt++)
+            var tcs = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _waiting[key] = tcs;
+            try
             {
-                var tcs = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
-                _waiting[key] = tcs;
-                try
+                if (!await TryPublishAsync(topic, frame, ct))
                 {
-                    if (!await TryPublishAsync(topic, frame, ct))
-                    {
-                        return new CommandOutcome(CommandStatus.NotConnected, attempt);
-                    }
+                    return new CommandOutcome(CommandStatus.NotConnected, 1);
+                }
 
-                    var response = await tcs.Task.WaitAsync(_timeout, _time, ct);
-                    CommandResultCode? code = CommandAck.TryDecode(response, out var c) ? c : null;
-                    return new CommandOutcome(CommandStatus.Completed, attempt, response, code);
-                }
-                catch (TimeoutException)
-                {
-                    _logger.LogWarning("[Command] {Command} to {Node} timed out (attempt {Attempt}/{Max})",
-                        command, DeviceIds.Node(lineId, nodeId), attempt, _maxAttempts);
-                }
-                finally
-                {
-                    _waiting.TryRemove(KeyValuePair.Create(key, tcs));
-                }
+                var response = await tcs.Task.WaitAsync(_timeout, _time, ct);
+                CommandResultCode? code = CommandAck.TryDecode(response, out var c) ? c : null;
+                return new CommandOutcome(CommandStatus.Completed, 1, response, code);
             }
-
-            return new CommandOutcome(CommandStatus.TimedOut, _maxAttempts);
+            catch (TimeoutException)
+            {
+                _logger.LogWarning("[Command] {Command} to {Node}: no response within {Timeout}s, outcome unknown",
+                    command, DeviceIds.Node(lineId, nodeId), _timeout.TotalSeconds);
+                return new CommandOutcome(CommandStatus.Unknown, 1);
+            }
+            finally
+            {
+                _waiting.TryRemove(KeyValuePair.Create(key, tcs));
+            }
         }
         finally
         {

@@ -4,12 +4,18 @@ using BackendV2.Models;
 
 namespace BackendV2.Gateway.Ingestion;
 
+/// <summary>Nhận các giá trị đo đã giải mã của một node đã duyệt (đường hợp đồng v1.0: Gateway giao mục đã có mã, Station không bóc gói Node).</summary>
+public interface IMeasurementIngestion
+{
+    Task HandleItemsAsync(NodeEntry node, IReadOnlyList<DecodedMeasurement> measurements, DateTimeOffset measuredAt);
+}
+
 /// <summary>
 /// Xử lý khung A7 của một node đã tham gia: giải mã, phân loại theo ngưỡng, xếp hàng ghi CSDL,
 /// phát realtime, và báo <see cref="AlertEngine"/> khi mức đã lọc dao động thay đổi. Không chạm CSDL trực tiếp
 /// nên không làm chậm vòng nhận MQTT.
 /// </summary>
-public sealed class SensorIngestion
+public sealed class SensorIngestion : IMeasurementIngestion
 {
     private readonly SensorCatalog _catalog;
     private readonly ReadingWriter _writer;
@@ -52,7 +58,19 @@ public sealed class SensorIngestion
                 node.NodeId, frame.NonFiniteValues);
         }
 
-        foreach (var m in frame.Measurements)
+        await HandleMeasurementsAsync(node, frame.Measurements, frame.MeasuredAt);
+    }
+
+    /// <summary>
+    /// Đường hợp đồng v1.0: mục <c>meas</c> đã được cửa vào đổi qua bảng mã. <paramref name="measuredAt"/> do cửa vào chọn
+    /// (mốc nguồn hợp lý hoặc mốc nhận), cùng quy tắc với khung A7. Dùng chung vòng xử lý với <see cref="HandleAsync"/>.
+    /// </summary>
+    public Task HandleItemsAsync(NodeEntry node, IReadOnlyList<DecodedMeasurement> measurements, DateTimeOffset measuredAt) =>
+        HandleMeasurementsAsync(node, measurements, measuredAt);
+
+    private async Task HandleMeasurementsAsync(NodeEntry node, IReadOnlyList<DecodedMeasurement> measurements, DateTimeOffset measuredAt)
+    {
+        foreach (var m in measurements)
         {
             if (_catalog.Resolve(node, m) is not { } sensor)
             {
@@ -70,11 +88,11 @@ public sealed class SensorIngestion
                 NodeByteId = node.NodeByteId,
                 SensorByteId = m.TypeByte,
                 Seq = m.Ordinal,
-                Timestamp = frame.MeasuredAt.UtcDateTime,
+                Timestamp = measuredAt.UtcDateTime,
                 Value = m.Value,
                 Description = m.DetailJson is null ? m.Description : $"{m.Description} | {m.DetailJson}",
                 Level = level,
-                Crc8Ok = true // Khung đã qua kiểm tra CRC ở WireFrameCodec.TryDecode.
+                Crc8Ok = true // Khung đã qua kiểm tra CRC (A7: WireFrameCodec.TryDecode; v1.0: Gateway đã kiểm trước khi đóng mục).
             };
 
             _writer.Enqueue(reading);
@@ -90,7 +108,7 @@ public sealed class SensorIngestion
                 };
                 _alerts.Post(new SensorLevelChanged(
                     sensor.SensorId, node.NodeId, node.LineId, node.NodeByteId, m.Kind, m.Ordinal,
-                    changed, m.Value, threshold, frame.MeasuredAt));
+                    changed, m.Value, threshold, measuredAt));
             }
         }
     }

@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using WireProtocol;
 
-namespace LineGateway.Gsan;
+namespace LineGateway.LineComms;
 
 /// <summary>Gửi khung GSAN xuống node; mỗi lần một khung vì có thể gửi đồng thời từ vòng đọc và từ lệnh của PC.</summary>
 public sealed class TcpNodeLink(TcpClient client) : INodeLink

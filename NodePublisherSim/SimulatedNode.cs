@@ -61,6 +61,11 @@ public sealed class SimulatedNode
 
     public DateTimeOffset PausedUntil { get; set; }
 
+    /// <summary>Tới thời điểm này node vẫn gửi dữ liệu nhưng không trả lời A2/A3/A5/A6 (giả lập node câm để kiểm tra hết hạn lệnh).</summary>
+    public DateTimeOffset MutedUntil { get; set; }
+
+    public bool IsMuted(DateTimeOffset now) => now < MutedUntil;
+
     /// <summary>Gia tri ep cho tung loai cam bien (light/water/temp/hum/radar) do cong cu AlertInjector dat.</summary>
     private readonly ConcurrentDictionary<string, (float Value, DateTimeOffset Until)> _overrides = new();
 

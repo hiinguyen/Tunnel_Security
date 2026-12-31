@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using BackendV2.Data;
 using BackendV2.Gateway.Alerts;
 using BackendV2.Gateway.Mqtt;
@@ -9,6 +10,7 @@ using BackendV2.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using WireProtocol;
+using WireProtocol.Usms;
 
 namespace BackendV2.Gateway.Health;
 
@@ -16,7 +18,7 @@ namespace BackendV2.Gateway.Health;
 /// Bao <see cref="HealthTracker"/>: nhận tín hiệu từ router MQTT, mỗi giây kiểm tra hạn offline,
 /// ghi các lần đổi trạng thái vào CSDL, đẩy lên Station và báo cho <see cref="AlertEngine"/>.
 /// </summary>
-public sealed class DeviceHealthService : BackgroundService
+public sealed class DeviceHealthService : BackgroundService, IGatewayHealth
 {
     private static readonly TimeSpan SnapshotInterval = TimeSpan.FromSeconds(60);
 
@@ -29,6 +31,8 @@ public sealed class DeviceHealthService : BackgroundService
     private readonly AlertEngine _alerts;
     private readonly UplinkPublisher _uplink;
     private readonly IMqttPublisher _publisher;
+    private readonly IBrokerConnectionState _broker;
+    private readonly bool _isV1;
     private bool _wasConnected;
     private readonly TimeProvider _time;
     private readonly ILogger<DeviceHealthService> _logger;
@@ -41,10 +45,20 @@ public sealed class DeviceHealthService : BackgroundService
         AlertEngine alerts,
         UplinkPublisher uplink,
         IMqttPublisher publisher,
+        IBrokerConnectionState broker,
+        IOptions<ContractOptions> contract,
         TimeProvider time,
         ILogger<DeviceHealthService> logger)
     {
-        _tracker = new HealthTracker(TimeSpan.FromSeconds(options.Value.NodeTimeoutSeconds));
+        // Luật im lặng 90 s và mất broker 10 s chỉ có ở hợp đồng v1.0; Legacy giữ nguyên máy trạng thái cũ.
+        _isV1 = contract.Value.IsV1;
+        _tracker = _isV1
+            ? new HealthTracker(
+                TimeSpan.FromSeconds(options.Value.NodeTimeoutSeconds),
+                TimeSpan.FromSeconds(options.Value.GatewaySilenceSeconds),
+                TimeSpan.FromSeconds(options.Value.BrokerLossSeconds))
+            : new HealthTracker(TimeSpan.FromSeconds(options.Value.NodeTimeoutSeconds));
+        _broker = broker;
         _topology = topology;
         _scopeFactory = scopeFactory;
         _notifier = notifier;
@@ -132,6 +146,82 @@ public sealed class DeviceHealthService : BackgroundService
         }
     }
 
+    public void OnGatewayTraffic(int lineId)
+    {
+        IReadOnlyList<HealthTransition> transitions;
+        lock (_gate)
+        {
+            transitions = _tracker.GatewayTraffic(lineId, _time.GetUtcNow());
+        }
+
+        Enqueue(transitions);
+    }
+
+    /// <summary>
+    /// <c>status</c> v1.0: đổi sang cùng dạng JSON với trạng thái cũ (<c>version</c>, <c>uptimeSeconds</c>, <c>nodes</c>)
+    /// để bản chụp định kỳ vào CSDL dùng chung một đường, và nhớ phiên bản phụ của Gateway.
+    /// </summary>
+    public void OnGatewayStatus(int lineId, UsmsStatusMessage status)
+    {
+        var legacy = new JsonObject();
+        if (status.Software is not null)
+        {
+            legacy["version"] = status.Software;
+        }
+
+        if (status.UptimeSeconds is { } uptime)
+        {
+            legacy["uptimeSeconds"] = uptime;
+        }
+
+        if (status.Nodes is { } nodes)
+        {
+            legacy["nodes"] = nodes;
+        }
+
+        int? minor = UsmsVersion.TryParse(status.Version, out _, out var parsedMinor) ? parsedMinor : null;
+        lock (_gate)
+        {
+            _tracker.GatewayStatus(lineId, legacy.ToJsonString(), _time.GetUtcNow(), minor);
+        }
+    }
+
+    public void OnNodeLink(int lineId, byte nodeByteId, UsmsLinkMessage link, DateTimeOffset receivedAt)
+    {
+        var fact = new NodeLinkFact(
+            link.Lan, link.LanChangedAt is { } lan ? UsmsJson.FromMillis(lan) : null,
+            link.Rs485, link.Rs485ChangedAt is { } rs ? UsmsJson.FromMillis(rs) : null,
+            link.Ip, receivedAt);
+        lock (_gate)
+        {
+            _tracker.NodeLink(lineId, nodeByteId, fact);
+        }
+    }
+
+    public void OnLinkStats(int lineId, UsmsLinkStatsMessage stats, DateTimeOffset receivedAt)
+    {
+        lock (_gate)
+        {
+            _tracker.GatewayLinkStats(lineId, stats, receivedAt);
+        }
+    }
+
+    public bool IsGatewayOnline(int lineId)
+    {
+        lock (_gate)
+        {
+            return _tracker.Gateways().Any(g => g.LineId == lineId && g.State == Liveness.Online);
+        }
+    }
+
+    public NodeLinkFact? LinkOf(int lineId, byte nodeByteId)
+    {
+        lock (_gate)
+        {
+            return _tracker.LinkOf(lineId, nodeByteId);
+        }
+    }
+
     public IReadOnlyList<GatewayHealthSnapshot> Gateways()
     {
         lock (_gate)
@@ -159,9 +249,15 @@ public sealed class DeviceHealthService : BackgroundService
             {
                 await timer.WaitForNextTickAsync(stoppingToken);
                 var now = _time.GetUtcNow();
-                var connected = _publisher.IsConnected;
+                var fact = _broker.Current;
+                var connected = _isV1 ? fact.IsConnected : _publisher.IsConnected;
                 lock (_gate)
                 {
+                    if (_isV1)
+                    {
+                        Enqueue(_tracker.ObserveBroker(connected, fact.Since, now));
+                    }
+
                     // PC mất kết nối broker thì không bản tin nào tới được: không tính hạn offline cho node,
                     // và khi kết nối lại thì cho mọi node một hạn mới.
                     if (connected && !_wasConnected)
@@ -172,6 +268,10 @@ public sealed class DeviceHealthService : BackgroundService
                     if (connected)
                     {
                         Enqueue(_tracker.Tick(now));
+                        if (_isV1)
+                        {
+                            Enqueue(_tracker.TickSilence(now));
+                        }
                     }
                 }
 

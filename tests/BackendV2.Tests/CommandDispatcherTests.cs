@@ -16,7 +16,7 @@ public class CommandDispatcherTests
 
     public CommandDispatcherTests()
     {
-        var options = Options.Create(new GatewayOptions { CommandTimeoutSeconds = 3, CommandMaxAttempts = 3 });
+        var options = Options.Create(new GatewayOptions { CommandTimeoutSeconds = 3 });
         _dispatcher = new CommandDispatcher(_publisher, options, _time, NullLogger<CommandDispatcher>.Instance);
     }
 
@@ -41,19 +41,20 @@ public class CommandDispatcherTests
     }
 
     [Fact]
-    public async Task Retries_on_timeout_then_gives_up()
+    public async Task Timeout_is_reported_as_unknown_without_resend()
     {
         var send = _dispatcher.SendAsync(1, 1, NodeCommand.Control, [1], CancellationToken.None);
+        await _publisher.WaitForCountAsync(1);
 
-        for (var attempt = 1; attempt <= 3; attempt++)
-        {
-            await _publisher.WaitForCountAsync(attempt);
-            _time.Advance(TimeSpan.FromSeconds(3));
-        }
-
+        _time.Advance(TimeSpan.FromSeconds(3));
         var outcome = await send;
-        Assert.Equal(CommandStatus.TimedOut, outcome.Status);
-        Assert.Equal(3, _publisher.Messages.Count);
+        _time.Advance(TimeSpan.FromSeconds(30));
+        await Task.Delay(50);
+
+        // Tệp 00 Mục 5.1: Station không tự gửi lại; hết hạn thì kết quả là "chưa rõ".
+        Assert.Equal(CommandStatus.Unknown, outcome.Status);
+        Assert.Equal(1, outcome.Attempts);
+        Assert.Single(_publisher.Messages);
     }
 
     [Fact]
@@ -127,7 +128,8 @@ public class CommandDispatcherTests
             }
         }
 
-        public Task PublishAsync(string topic, ReadOnlyMemory<byte> payload, MqttQos qos, bool retain, CancellationToken ct)
+        public Task PublishAsync(
+            string topic, ReadOnlyMemory<byte> payload, MqttQos qos, bool retain, CancellationToken ct, TimeSpan? expiry = null)
         {
             if (!Connected)
             {

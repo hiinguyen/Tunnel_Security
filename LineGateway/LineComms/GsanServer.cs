@@ -3,19 +3,24 @@ using System.Net.Sockets;
 using Microsoft.Extensions.Options;
 using WireProtocol;
 
-namespace LineGateway.Gsan;
+namespace LineGateway.LineComms;
 
 /// <summary>IF-01: lắng nghe node trên TCP 9300, mỗi kết nối một <see cref="GsanSession"/>.</summary>
 public sealed class GsanServer(
     IOptions<LineGatewayOptions> options,
-    ILineUplink uplink,
+    IGiSink sink,
     NodeSessionTable table,
     TimeProvider time,
     ILoggerFactory loggers) : BackgroundService
 {
     private readonly LineGatewayOptions _options = options.Value;
     private readonly ILogger _logger = loggers.CreateLogger<GsanServer>();
+    private readonly LineCommsTimings _timings = new(
+        TimeSpan.FromSeconds(options.Value.CommandReplyTimeoutSeconds),
+        TimeSpan.FromSeconds(options.Value.BackfillThresholdSeconds),
+        LineCommsTimings.Default.LateWindow);
     private readonly SemaphoreSlim _slots = new(options.Value.MaxConnections, options.Value.MaxConnections);
+    private static readonly TimeSpan AcceptRetryDelay = TimeSpan.FromSeconds(1);
     private TcpListener? _listener;
 
     public int LocalPort => ((IPEndPoint)_listener!.LocalEndpoint).Port;
@@ -31,8 +36,9 @@ public sealed class GsanServer(
 
     public override async Task StopAsync(CancellationToken ct)
     {
-        _listener?.Stop();
+        // Huỷ vòng nhận trước rồi mới đóng cổng, để lỗi do đóng cổng không bị coi là lỗi thật.
         await base.StopAsync(ct);
+        _listener?.Stop();
     }
 
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -47,6 +53,13 @@ public sealed class GsanServer(
             catch (Exception) when (ct.IsCancellationRequested)
             {
                 break;
+            }
+            catch (Exception ex) when (ex is SocketException or IOException or InvalidOperationException)
+            {
+                // Lỗi tạm (hết file descriptor, mạng đổi): ghi log và nhận tiếp thay vì để lỗi dừng cả tiến trình.
+                _logger.LogWarning("[Gsan] accept failed: {Error}", ex.Message);
+                await Task.Delay(AcceptRetryDelay, ct).ContinueWith(_ => { }, TaskScheduler.Default);
+                continue;
             }
 
             if (!_slots.Wait(0))
@@ -63,12 +76,13 @@ public sealed class GsanServer(
     private async Task ServeAsync(TcpClient client, CancellationToken ct)
     {
         using var _ = client;
-        var link = new TcpNodeLink(client);
-        var session = new GsanSession(link, uplink, table, time, loggers.CreateLogger<GsanSession>());
+        GsanSession? session = null;
         var reader = new FrameStreamReader(FrameFormat.Gsan);
         var buffer = new byte[4096];
         try
         {
+            var link = new TcpNodeLink(client);
+            session = new GsanSession(link, sink, table, time, loggers.CreateLogger<GsanSession>(), _timings);
             var stream = client.GetStream();
             while (!ct.IsCancellationRequested)
             {
@@ -86,11 +100,15 @@ public sealed class GsanServer(
         }
         catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException)
         {
-            _logger.LogDebug("[Gsan] {Address}: connection ended ({Reason})", link.RemoteAddress, ex.GetType().Name);
+            _logger.LogDebug("[Gsan] {Address}: connection ended ({Reason})", session?.Address, ex.GetType().Name);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[Gsan] {Address}: session failed", session?.Address);
         }
         finally
         {
-            session.Close();
+            session?.Close();
             _slots.Release();
         }
     }

@@ -1,13 +1,13 @@
 using System.Net;
 
-namespace LineGateway.Gsan;
+namespace LineGateway.LineComms;
 
 /// <summary>
 /// Phiên node theo ID vật lý (khi đang tham gia), theo Node ID và theo địa chỉ IP (khi đã gắn).
 /// Địa chỉ IP cho phép gán luồng video UDP/TCP tới đúng node, vì gói video không mang Node ID.
 /// Một thiết bị kết nối lại thay thế phiên cũ (phiên TCP cũ có thể còn treo sau khi mất mạng).
 /// </summary>
-public sealed class NodeSessionTable
+public sealed class NodeSessionTable : IBoundNodeDirectory
 {
     private readonly object _gate = new();
     private readonly Dictionary<uint, GsanSession> _byPhysical = new();
@@ -17,6 +17,12 @@ public sealed class NodeSessionTable
     public IReadOnlyList<GsanSession> Bound
     {
         get { lock (_gate) return _byNode.Values.ToList(); }
+    }
+
+    /// <summary>Thiết bị đang trong bắt tay gia nhập (chưa gắn).</summary>
+    public int PendingCount
+    {
+        get { lock (_gate) return _byPhysical.Values.Count(s => s.State != SessionState.Bound); }
     }
 
     public void RegisterPending(GsanSession session)
@@ -63,6 +69,21 @@ public sealed class NodeSessionTable
     public bool TryGetByAddress(IPAddress address, out GsanSession session)
     {
         lock (_gate) return _byAddress.TryGetValue(Normalize(address), out session!);
+    }
+
+    public bool TryGetBoundNode(IPAddress address, out byte nodeId)
+    {
+        lock (_gate)
+        {
+            if (_byAddress.TryGetValue(Normalize(address), out var session) && session.State == SessionState.Bound)
+            {
+                nodeId = session.NodeId;
+                return true;
+            }
+        }
+
+        nodeId = 0;
+        return false;
     }
 
     public void Remove(GsanSession session)

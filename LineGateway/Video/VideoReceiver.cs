@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Sockets;
-using LineGateway.Gsan;
 using Microsoft.Extensions.Options;
 using WireProtocol;
 
@@ -9,7 +8,7 @@ namespace LineGateway.Video;
 /// <summary>IF-02: mảnh JPEG qua UDP; chỉ nhận từ IP của node đã gắn, mỗi IP một bộ ghép.</summary>
 public sealed class VideoReceiver(
     IOptions<LineGatewayOptions> options,
-    NodeSessionTable table,
+    IBoundNodeDirectory nodes,
     ICameraSink sink,
     ILogger<VideoReceiver> logger) : BackgroundService
 {
@@ -28,8 +27,8 @@ public sealed class VideoReceiver(
 
     public override async Task StopAsync(CancellationToken ct)
     {
-        _udp?.Dispose();
         await base.StopAsync(ct);
+        _udp?.Dispose();
     }
 
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -51,8 +50,8 @@ public sealed class VideoReceiver(
                 continue;
             }
 
-            var address = NodeSessionTable.Normalize(datagram.RemoteEndPoint.Address);
-            if (!table.TryGetByAddress(address, out var session) || session.State != SessionState.Bound)
+            var address = Normalize(datagram.RemoteEndPoint.Address);
+            if (!nodes.TryGetBoundNode(address, out var nodeId))
             {
                 continue;
             }
@@ -65,8 +64,10 @@ public sealed class VideoReceiver(
 
             if (assembler.TryAdd(datagram.Buffer, out var frame))
             {
-                sink.PostFrame(session.NodeId, frame!.Jpeg);
+                sink.PostFrame(nodeId, frame!.Jpeg);
             }
         }
     }
+
+    private static IPAddress Normalize(IPAddress address) => address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
 }

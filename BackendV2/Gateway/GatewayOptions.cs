@@ -1,4 +1,20 @@
+using WireProtocol.Usms;
+
 namespace BackendV2.Gateway;
+
+/// <summary>
+/// Chế độ hợp đồng MQTT của Station (section "Contract"). Mặc định <see cref="ContractMode.Legacy"/>: cây <c>ts/</c> cũ,
+/// hành vi y nguyên. <see cref="ContractMode.Dual"/> ở Station giống <c>Legacy</c> (Dual chỉ có nghĩa ở Gateway);
+/// chỉ <see cref="ContractMode.V1"/> chuyển Station sang cây <c>usms/</c>.
+/// </summary>
+public sealed class ContractOptions
+{
+    public const string Section = "Contract";
+
+    public ContractMode Mode { get; set; } = ContractMode.Legacy;
+
+    public bool IsV1 => Mode == ContractMode.V1;
+}
 
 /// <summary>Kết nối của BackendV2 tới MQTT broker trên PC (section "Mqtt").</summary>
 public sealed class MqttOptions
@@ -46,8 +62,8 @@ public sealed class GatewayOptions
     /// <summary>Node coi là offline khi không có uplink trong khoảng này (3 chu kỳ A4 10 giây).</summary>
     public int NodeTimeoutSeconds { get; set; } = 30;
 
+    /// <summary>Hạn chờ phản hồi của một lệnh; quá hạn thì kết quả "chưa rõ", không gửi lại.</summary>
     public int CommandTimeoutSeconds { get; set; } = 3;
-    public int CommandMaxAttempts { get; set; } = 3;
     public int JoinChallengeTtlSeconds { get; set; } = 30;
     public int PendingRequestTtlSeconds { get; set; } = 300;
 
@@ -56,6 +72,26 @@ public sealed class GatewayOptions
 
     /// <summary>Chu kỳ lấy mẫu mặc định gửi cho node trong bản tin cấp ID (A3).</summary>
     public uint DefaultSampleIntervalMs { get; set; } = 1000;
+
+    /// <summary>
+    /// Hợp đồng v1.0: Gateway im lặng (không có bản tin usms nào) quá khoảng này thì tuyến Mất (Tệp 00 Mục 5.10, 📐 chờ ĐQĐ 9).
+    /// </summary>
+    public int GatewaySilenceSeconds { get; set; } = 90;
+
+    /// <summary>
+    /// Hợp đồng v1.0: Station mất broker quá khoảng này thì mọi tuyến Chưa biết và luật im lặng tạm ngưng
+    /// (📐 chờ ĐQĐ 9).
+    /// </summary>
+    public int BrokerLossSeconds { get; set; } = 10;
+
+    /// <summary>
+    /// Hợp đồng v1.0: hạn của lệnh (<c>until</c> = lúc đăng + giá trị này). Giá trị ngoài 1..110 dùng mặc định / chặn trên
+    /// <see cref="MaxCommandTtlSeconds"/> (Phụ lục A Mục 8).
+    /// </summary>
+    public int CommandTtlSeconds { get; set; } = DefaultCommandTtlSeconds;
+
+    public const int DefaultCommandTtlSeconds = 30;
+    public const int MaxCommandTtlSeconds = 110;
 
     /// <summary>Số bản đo trở về mức thấp hơn liên tiếp trước khi hạ mức cảnh báo, để tránh bật tắt liên tục.</summary>
     public int LevelRecoverySamples { get; set; } = 3;

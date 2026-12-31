@@ -1,6 +1,13 @@
 namespace NodePublisherSim;
 
-/// <summary>Cấu hình trình giả lập, đọc từ biến môi trường để chạy được trong docker/CI mà không cần file.</summary>
+/// <summary>Chế độ chạy: <c>Mqtt</c> là SimulatedGateway nói MQTT trực tiếp (mặc định), <c>Gsan</c> là Node giả lập nói GSAN qua TCP với LineGateway thật.</summary>
+public enum SimMode
+{
+    Mqtt,
+    Gsan
+}
+
+/// <summary>Cấu hình trình giả lập, đọc từ biến môi trường (và tham số dòng lệnh <c>--mode</c>) để chạy được trong docker/CI mà không cần file.</summary>
 public sealed record SimOptions(
     string BrokerHost,
     int BrokerPort,
@@ -13,12 +20,43 @@ public sealed record SimOptions(
     string DeviceSecret,
     TimeSpan PublishInterval,
     TimeSpan KeepAliveInterval,
-    double EventProbability)
+    double EventProbability,
+    SimMode Mode = SimMode.Mqtt,
+    string GsanHost = "localhost",
+    int GsanPort = 9300)
 {
     /// <summary>Dải ID vật lý giả lập, khớp <c>DeviceKeyStore.SimulationRangeStart</c> ở BackendV2.</summary>
     public const uint PhysicalIdBase = 0x5100_0000;
 
-    public static SimOptions FromEnvironment() => new(
+    /// <summary>Biến môi trường <c>SIM_MODE</c> (mqtt|gsan); tham số <c>--mode</c> trên dòng lệnh thắng biến môi trường.</summary>
+    public static SimOptions FromEnvironment(string[]? args = null) => Build(args ?? []);
+
+    public static SimMode ParseMode(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        null or "" or "mqtt" => SimMode.Mqtt,
+        "gsan" => SimMode.Gsan,
+        _ => throw new ArgumentException($"Che do khong hop le '{value}', chi nhan mqtt hoac gsan")
+    };
+
+    private static string? ModeArgument(string[] args)
+    {
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--mode" && i + 1 < args.Length)
+            {
+                return args[i + 1];
+            }
+
+            if (args[i].StartsWith("--mode=", StringComparison.Ordinal))
+            {
+                return args[i]["--mode=".Length..];
+            }
+        }
+
+        return null;
+    }
+
+    private static SimOptions Build(string[] args) => new(
         BrokerHost: Env("MQTT_BROKER_HOST") ?? "localhost",
         BrokerPort: int.Parse(Env("MQTT_BROKER_PORT") ?? "1883"),
         ProvisionUsername: Env("MQTT_PROVISION_USERNAME") ?? "provision",
@@ -30,7 +68,10 @@ public sealed record SimOptions(
         DeviceSecret: Env("SIM_DEVICE_SECRET") ?? "dev-sim-secret-change-me",
         PublishInterval: TimeSpan.FromSeconds(double.Parse(Env("PUBLISH_INTERVAL_SECONDS") ?? "1")),
         KeepAliveInterval: TimeSpan.FromSeconds(double.Parse(Env("KEEPALIVE_SECONDS") ?? "10")),
-        EventProbability: double.Parse(Env("EVENT_PROBABILITY") ?? "0.002"));
+        EventProbability: double.Parse(Env("EVENT_PROBABILITY") ?? "0.002"),
+        Mode: ParseMode(ModeArgument(args) ?? Env("SIM_MODE")),
+        GsanHost: Env("GSAN_HOST") ?? "localhost",
+        GsanPort: int.Parse(Env("GSAN_PORT") ?? "9300"));
 
     /// <summary>
     /// Số node của từng tuyến (theo thứ tự gateway 1, 2, ...) lấy từ nodes.json của bản đồ dashboard, để node giả lập

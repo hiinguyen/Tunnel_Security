@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Net;
 using System.Text;
 using System.Text.Json;
 using MQTTnet;
@@ -14,7 +13,7 @@ namespace NodePublisherSim;
 /// rồi gửi A7 và A4 theo chu kỳ và trả lời lệnh A2/A3/A5/A6.
 /// Trong thực tế node nói chuyện với NM qua TCP; ở đây NM và node chạy chung một tiến trình nên dùng chung một kết nối MQTT.
 /// </summary>
-public sealed class SimulatedGateway
+public sealed class SimulatedGateway : ISimLine
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -32,17 +31,7 @@ public sealed class SimulatedGateway
         _options = options;
         _index = index;
         _hardwareId = $"{options.GatewayIdPrefix}-{index}";
-        var secret = Encoding.UTF8.GetBytes(options.DeviceSecret);
-        _nodes = Enumerable.Range(1, nodeCount)
-            .Select(n =>
-            {
-                var physicalId = SimOptions.PhysicalId(index, n);
-                return new SimulatedNode(n, physicalId, JoinProtocol.DeriveDeviceKey(secret, physicalId), seed: (int)physicalId)
-                {
-                    Name = nodeNames is not null && n <= nodeNames.Count ? nodeNames[n - 1] : null
-                };
-            })
-            .ToList();
+        _nodes = SimLine.CreateNodes(options, index, nodeCount, nodeNames);
     }
 
     public int Index => _index;
@@ -261,12 +250,12 @@ public sealed class SimulatedGateway
             {
                 foreach (var node in _nodes.Where(n => n.NodeId is not null))
                 {
-                    Apply(node, command, frame.Payload);
+                    SimulatedNodeCommands.Apply(node, command, frame.Payload, _lineId);
                 }
             }
             else if (_nodes.FirstOrDefault(n => n.NodeId == address.NodeId) is { } node)
             {
-                var (uplink, response) = Apply(node, command, frame.Payload);
+                var (uplink, response) = SimulatedNodeCommands.Apply(node, command, frame.Payload, _lineId);
                 if (response is not null)
                 {
                     await SendAsync(GatewayTopics.NodeUplink(_lineId, address.NodeId, uplink), command, address.NodeId, response, CancellationToken.None);
@@ -298,35 +287,6 @@ public sealed class SimulatedGateway
             await SendAsync(GatewayTopics.NodeUplink(_lineId, GatewayTopics.UnassignedNodeId, UplinkKind.Config), NodeCommand.WriteConfig,
                 GatewayTopics.UnassignedNodeId, NodeAssignment.EncodeConfirm(assignedId, CommandResultCode.Ok), CancellationToken.None);
             Log($"device {assignedId:X8} joined as N{nodeId} (ip {config.IpAddress})");
-        }
-    }
-
-    private (UplinkKind Uplink, byte[]? Response) Apply(SimulatedNode node, NodeCommand command, byte[] payload)
-    {
-        switch (command)
-        {
-            case NodeCommand.ReadConfig:
-                return (UplinkKind.Config, new NodeConfig(node.NodeId, node.SampleIntervalMs, NodeType: 1,
-                    IpAddress: new IPAddress([10, (byte)_lineId, 1, node.NodeId!.Value])).ToBytes());
-
-            case NodeCommand.WriteConfig:
-                var config = NodeConfig.FromEntries(SensorTlvCodec.Parse(payload));
-                node.SampleIntervalMs = config.SampleIntervalMs ?? node.SampleIntervalMs;
-                return (UplinkKind.Config, CommandAck.Encode(CommandResultCode.Ok));
-
-            case NodeCommand.Reset:
-                node.PausedUntil = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(3);
-                node.Power = NodePowerState.On;
-                Log($"N{node.NodeId} reset");
-                return (UplinkKind.Ack, CommandAck.Encode(CommandResultCode.Ok));
-
-            case NodeCommand.Control:
-                var ok = node.ApplyControl(payload);
-                Log($"N{node.NodeId} control -> power {node.Power}");
-                return (UplinkKind.Ack, CommandAck.Encode(ok ? CommandResultCode.Ok : CommandResultCode.InvalidPayload));
-
-            default:
-                return (UplinkKind.Ack, null);
         }
     }
 
