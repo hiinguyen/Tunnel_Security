@@ -12,6 +12,7 @@ namespace Station.Controls;
 public sealed partial class CameraVideoControl : UserControl
 {
     private bool _webViewReady;
+    private int _loadGeneration;
     private string? _currentContent; // track last-rendered state to avoid redundant navigations
 
     public CameraVideoControl()
@@ -68,9 +69,15 @@ public sealed partial class CameraVideoControl : UserControl
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        // EnsureCoreWebView2Async takes a while, and the control can be unloaded (window closed,
+        // card re-parented) before it completes. The generation tells a stale continuation apart.
+        var generation = ++_loadGeneration;
+
         try
         {
             await VideoView.EnsureCoreWebView2Async();
+
+            if (generation != _loadGeneration || !IsLoaded || VideoView.CoreWebView2 == null) return;
 
             VideoView.CoreWebView2.Settings.IsStatusBarEnabled          = false;
             VideoView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
@@ -88,6 +95,7 @@ public sealed partial class CameraVideoControl : UserControl
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        _loadGeneration++;
         _webViewReady = false;
         _currentContent = null;
     }
@@ -117,8 +125,24 @@ public sealed partial class CameraVideoControl : UserControl
     private void Navigate(string key, string html)
     {
         if (_currentContent == key) return;
-        _currentContent = key;
-        VideoView.CoreWebView2.NavigateToString(html);
+
+        // Property-changed callbacks reach this method long after the hosting window may have
+        // closed; a WebView2 that is already torn down throws COMException (E_FAIL), and that
+        // must not escape into the dispatcher callback that raised the change.
+        var core = IsLoaded ? VideoView.CoreWebView2 : null;
+        if (core == null) return;
+
+        try
+        {
+            core.NavigateToString(html);
+            _currentContent = key;
+        }
+        catch (Exception ex)
+        {
+            _webViewReady = false;
+            System.Diagnostics.Debug.WriteLine($"[CameraVideoControl] Navigate failed: {ex.Message}");
+            Station.Services.CrashLog.Write("CameraVideoControl.Navigate", ex);
+        }
     }
 
     // ── Page builders ─────────────────────────────────────────────────────────

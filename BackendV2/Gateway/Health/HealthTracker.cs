@@ -1,5 +1,6 @@
 using BackendV2.Models;
 using WireProtocol;
+using WireProtocol.Usms;
 
 namespace BackendV2.Gateway.Health;
 
@@ -12,7 +13,17 @@ public sealed record HealthTransition(int LineId, byte? NodeByteId, Liveness Fro
 public sealed record NodeHealthSnapshot(
     int LineId, byte NodeByteId, Liveness State, DateTimeOffset? LastSeen, KeepAliveStatus? LastStatus);
 
-public sealed record GatewayHealthSnapshot(int LineId, Liveness State, DateTimeOffset? LastSeen, string? StatusJson);
+/// <summary>
+/// Dữ kiện kết nối của một Node do Gateway báo (hợp đồng v1.0): chỉ là sự thật Gateway nhìn thấy,
+/// không phải kết luận trạng thái (việc H3). <see cref="Lan"/> và <see cref="Rs485"/> là <c>up</c>, <c>down</c> hoặc <c>unknown</c>.
+/// </summary>
+public sealed record NodeLinkFact(
+    string Lan, DateTimeOffset? LanChangedAt, string Rs485, DateTimeOffset? Rs485ChangedAt, string? Ip, DateTimeOffset ReceivedAt);
+
+/// <param name="ProtocolMinor">Phiên bản phụ của hợp đồng Gateway đã báo trong <c>status</c> (để thoả thuận nghĩa mới sau này); null nếu chưa biết.</param>
+public sealed record GatewayHealthSnapshot(
+    int LineId, Liveness State, DateTimeOffset? LastSeen, string? StatusJson,
+    int? ProtocolMinor = null, UsmsLinkStatsMessage? LinkStats = null);
 
 /// <summary>
 /// Máy trạng thái sống/chết theo docs mục 4.7, không I/O và không tự khóa (người gọi khóa).
@@ -22,13 +33,25 @@ public sealed record GatewayHealthSnapshot(int LineId, Liveness State, DateTimeO
 public sealed class HealthTracker
 {
     private readonly TimeSpan _nodeTimeout;
+    private readonly TimeSpan? _gatewaySilence;
+    private readonly TimeSpan? _brokerLoss;
+    private readonly Dictionary<(int LineId, byte NodeByteId), NodeLinkFact> _links = new();
+    private bool _brokerLossApplied;
     private readonly Dictionary<int, GatewayHealth> _gateways = new();
     private readonly Dictionary<(int LineId, byte NodeByteId), NodeHealth> _nodes = new();
     private readonly PriorityQueue<(int LineId, byte NodeByteId), DateTimeOffset> _deadlines = new();
 
-    public HealthTracker(TimeSpan nodeTimeout)
+    /// <param name="gatewaySilence">
+    /// Luật hợp đồng v1.0: Gateway không có bản tin nào quá khoảng này thì tuyến Mất. Null (Legacy) là tắt luật.
+    /// </param>
+    /// <param name="brokerLoss">
+    /// Luật hợp đồng v1.0: Station mất broker quá khoảng này thì mọi tuyến Chưa biết và luật im lặng tạm ngưng. Null là tắt.
+    /// </param>
+    public HealthTracker(TimeSpan nodeTimeout, TimeSpan? gatewaySilence = null, TimeSpan? brokerLoss = null)
     {
         _nodeTimeout = nodeTimeout;
+        _gatewaySilence = gatewaySilence;
+        _brokerLoss = brokerLoss;
     }
 
     public void AddLine(int lineId) => _gateways.TryAdd(lineId, new GatewayHealth());
@@ -42,7 +65,11 @@ public sealed class HealthTracker
         }
     }
 
-    public void RemoveNode(int lineId, byte nodeByteId) => _nodes.Remove((lineId, nodeByteId));
+    public void RemoveNode(int lineId, byte nodeByteId)
+    {
+        _nodes.Remove((lineId, nodeByteId));
+        _links.Remove((lineId, nodeByteId));
+    }
 
     /// <summary>
     /// Đặt lại hạn offline cho mọi node chưa Offline. Gọi khi chính PC vừa kết nối lại broker:
@@ -53,7 +80,11 @@ public sealed class HealthTracker
         foreach (var (key, node) in _nodes)
         {
             var gatewayOffline = _gateways.TryGetValue(key.LineId, out var gw) && gw.State == Liveness.Offline;
-            if (node.State != Liveness.Offline && !gatewayOffline)
+
+            // Node Unknown không có hạn là node đang bị treo theo tuyến (tuyến Mất hoặc Chưa biết sau khi mất broker):
+            // không được làm sống lại hạn khi PC nối lại broker, chỉ khi tuyến báo sống lại.
+            var suspendedByGateway = node.State == Liveness.Unknown && node.Deadline is null;
+            if (node.State != Liveness.Offline && !gatewayOffline && !suspendedByGateway)
             {
                 Schedule(key, node, now + _nodeTimeout);
             }
@@ -66,6 +97,11 @@ public sealed class HealthTracker
         foreach (var key in _nodes.Keys.Where(k => k.LineId == lineId).ToList())
         {
             _nodes.Remove(key);
+        }
+
+        foreach (var key in _links.Keys.Where(k => k.LineId == lineId).ToList())
+        {
+            _links.Remove(key);
         }
     }
 
@@ -82,11 +118,90 @@ public sealed class HealthTracker
             : [Move(lineId, nodeByteId, node, Liveness.Online, now)];
     }
 
-    public IReadOnlyList<HealthTransition> GatewayState(int lineId, bool online, DateTimeOffset now)
+    public IReadOnlyList<HealthTransition> GatewayState(int lineId, bool online, DateTimeOffset now) =>
+        SetGateway(lineId, online ? Liveness.Online : Liveness.Offline, now);
+
+    /// <summary>
+    /// Có bản tin usms từ Gateway (không phải <c>offline</c>): làm lại cửa sổ im lặng; tuyến đang Mất hoặc Chưa biết thì sống lại,
+    /// vì một Gateway vừa gửi bản tin thì chắc chắn còn sống.
+    /// </summary>
+    public IReadOnlyList<HealthTransition> GatewayTraffic(int lineId, DateTimeOffset now)
+    {
+        AddLine(lineId);
+        _gateways[lineId].SilenceSince = now;
+        return SetGateway(lineId, Liveness.Online, now);
+    }
+
+    /// <summary>
+    /// Luật im lặng: tuyến chưa Mất mà quá <c>gatewaySilence</c> không có bản tin nào thì Mất (node của tuyến thành Chưa biết).
+    /// Tạm ngưng khi Station đang mất broker. Tuyến chưa từng nghe thấy tính cửa sổ từ lần kiểm đầu tiên.
+    /// </summary>
+    public IReadOnlyList<HealthTransition> TickSilence(DateTimeOffset now)
+    {
+        if (_gatewaySilence is not { } silence || _brokerLossApplied)
+        {
+            return [];
+        }
+
+        var transitions = new List<HealthTransition>();
+        foreach (var (lineId, gateway) in _gateways.ToList())
+        {
+            gateway.SilenceSince ??= now;
+            if (gateway.State != Liveness.Offline && now - gateway.SilenceSince.Value >= silence)
+            {
+                transitions.AddRange(SetGateway(lineId, Liveness.Offline, now));
+            }
+        }
+
+        return transitions;
+    }
+
+    /// <summary>
+    /// Theo dõi sự thật kết nối broker của Station (gọi định kỳ). Mất quá <c>brokerLoss</c> thì mọi tuyến Chưa biết (một lần cho
+    /// mỗi lần mất) và luật im lặng tạm ngưng; khi nối lại, cửa sổ im lặng của mọi tuyến bắt đầu lại từ lúc nối lại,
+    /// nên luật chỉ có hiệu lực sau một cửa sổ đầy đủ.
+    /// </summary>
+    public IReadOnlyList<HealthTransition> ObserveBroker(bool connected, DateTimeOffset since, DateTimeOffset now)
+    {
+        if (_brokerLoss is not { } loss)
+        {
+            return [];
+        }
+
+        if (connected)
+        {
+            if (_brokerLossApplied)
+            {
+                _brokerLossApplied = false;
+                foreach (var gateway in _gateways.Values)
+                {
+                    gateway.SilenceSince = now;
+                }
+            }
+
+            return [];
+        }
+
+        if (_brokerLossApplied || now - since < loss)
+        {
+            return [];
+        }
+
+        _brokerLossApplied = true;
+        var transitions = new List<HealthTransition>();
+        foreach (var lineId in _gateways.Keys.ToList())
+        {
+            transitions.AddRange(SetGateway(lineId, Liveness.Unknown, now));
+        }
+
+        return transitions;
+    }
+
+    private IReadOnlyList<HealthTransition> SetGateway(int lineId, Liveness target, DateTimeOffset now)
     {
         AddLine(lineId);
         var gateway = _gateways[lineId];
-        var target = online ? Liveness.Online : Liveness.Offline;
+        var online = target == Liveness.Online;
         if (online)
         {
             gateway.LastSeen = now;
@@ -117,12 +232,29 @@ public sealed class HealthTracker
         return transitions;
     }
 
-    public void GatewayStatus(int lineId, string statusJson, DateTimeOffset now)
+    public void GatewayStatus(int lineId, string statusJson, DateTimeOffset now, int? protocolMinor = null)
     {
         AddLine(lineId);
         _gateways[lineId].StatusJson = statusJson;
         _gateways[lineId].LastSeen = now;
+        _gateways[lineId].ProtocolMinor = protocolMinor ?? _gateways[lineId].ProtocolMinor;
     }
+
+    public void GatewayLinkStats(int lineId, UsmsLinkStatsMessage stats, DateTimeOffset now)
+    {
+        AddLine(lineId);
+        _gateways[lineId].LinkStats = stats;
+        _gateways[lineId].LastSeen = now;
+    }
+
+    public void NodeLink(int lineId, byte nodeByteId, NodeLinkFact fact) => _links[(lineId, nodeByteId)] = fact;
+
+    public NodeLinkFact? LinkOf(int lineId, byte nodeByteId) => _links.GetValueOrDefault((lineId, nodeByteId));
+
+    public IReadOnlyList<(int LineId, byte NodeByteId, NodeLinkFact Fact)> NodeLinks() =>
+        _links.Select(l => (l.Key.LineId, l.Key.NodeByteId, l.Value))
+            .OrderBy(l => l.LineId).ThenBy(l => l.NodeByteId)
+            .ToList();
 
     public IReadOnlyList<HealthTransition> Tick(DateTimeOffset now)
     {
@@ -159,7 +291,8 @@ public sealed class HealthTracker
     }
 
     public IReadOnlyList<GatewayHealthSnapshot> Gateways() =>
-        _gateways.Select(g => new GatewayHealthSnapshot(g.Key, g.Value.State, g.Value.LastSeen, g.Value.StatusJson))
+        _gateways.Select(g => new GatewayHealthSnapshot(
+                g.Key, g.Value.State, g.Value.LastSeen, g.Value.StatusJson, g.Value.ProtocolMinor, g.Value.LinkStats))
             .OrderBy(g => g.LineId)
             .ToList();
 
@@ -190,6 +323,11 @@ public sealed class HealthTracker
         public Liveness State = Liveness.Unknown;
         public DateTimeOffset? LastSeen;
         public string? StatusJson;
+        public int? ProtocolMinor;
+        public UsmsLinkStatsMessage? LinkStats;
+
+        /// <summary>Lúc bắt đầu cửa sổ im lặng: bản tin gần nhất, lúc Station nối lại broker, hoặc lần kiểm đầu tiên.</summary>
+        public DateTimeOffset? SilenceSince;
     }
 
     private sealed class NodeHealth

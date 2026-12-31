@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
-using LineGateway.Gsan;
+using LineGateway.LineComms;
 using LineGateway.Video;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;

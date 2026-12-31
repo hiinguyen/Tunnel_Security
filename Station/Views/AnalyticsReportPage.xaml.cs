@@ -18,7 +18,7 @@ using Windows.UI;
 
 namespace Station.Views
 {
-    public sealed partial class AnalyticsReportPage : Page
+    public sealed partial class AnalyticsReportPage : Page, IDisposable
     {
         private const string AllPeriods = "Tất cả thời gian";
         private const string TodayPeriod = "Hôm nay";
@@ -100,7 +100,13 @@ namespace Station.Views
             ApplyAnalytics();
         }
 
-        private void AnalyticsReportPage_Unloaded(object sender, RoutedEventArgs e)
+        private void AnalyticsReportPage_Unloaded(object sender, RoutedEventArgs e) => Dispose();
+
+        /// <summary>
+        /// Called from <c>Unloaded</c> and by <c>MainWindow</c> when the hosting window closes
+        /// (WinUI raises no <c>Unloaded</c> for a closed Window). Safe to call more than once.
+        /// </summary>
+        public void Dispose()
         {
             _themeService.ThemeChanged -= ThemeService_ThemeChanged;
         }

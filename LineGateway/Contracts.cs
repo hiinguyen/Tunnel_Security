@@ -3,12 +3,6 @@ using WireProtocol;
 
 namespace LineGateway;
 
-/// <summary>Kênh lên PC: đóng khung LAN và publish lên ts/{line}/n/{node}/up/{kind}.</summary>
-public interface ILineUplink
-{
-    Task PublishAsync(byte nodeId, UplinkKind kind, NodeCommand command, byte[] payload, CancellationToken ct);
-}
-
 /// <summary>Kết nối TCP tới một node, gửi khung theo định dạng GSAN.</summary>
 public interface INodeLink
 {
@@ -27,7 +21,19 @@ public interface ICameraSink
     void PostDetections(byte nodeId, string json);
 }
 
+/// <summary>
+/// Danh bạ chỉ đọc các Node đã gắn, do truyền thông tuyến công bố cho đường video demo (Kế hoạch B12):
+/// video chỉ nhận gói từ IP của Node đã gắn và không cần biết gì về phiên GSAN hay phần MQTT.
+/// </summary>
+public interface IBoundNodeDirectory
+{
+    bool TryGetBoundNode(IPAddress address, out byte nodeId);
+}
+
+/// <summary>Tuyến và mã trạm mà Gateway đã được cấp; null khi chưa được duyệt.</summary>
 public interface ILineIdentity
 {
     int? LineId { get; }
+
+    string? StationCode { get; }
 }

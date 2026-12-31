@@ -27,7 +27,23 @@ namespace Station
             this.UnhandledException += (s, e) =>
             {
                 System.Diagnostics.Debug.WriteLine($"[UNHANDLED EXCEPTION] {e.Exception}");
+                CrashLog.Write("Application.UnhandledException", e.Exception);
                 e.Handled = true;
+            };
+
+            // Errors raised off the UI thread never reach Application.UnhandledException.
+            TaskScheduler.UnobservedTaskException += (s, e) =>
+            {
+                CrashLog.Write("TaskScheduler.UnobservedTaskException", e.Exception);
+                e.SetObserved();
+            };
+
+            AppDomain.CurrentDomain.UnhandledException += (s, e) =>
+            {
+                if (e.ExceptionObject is Exception ex)
+                {
+                    CrashLog.Write("AppDomain.UnhandledException", ex);
+                }
             };
         }
 

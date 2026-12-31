@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tunnel Security - Prototype giao diện</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Prototype chrome only. M1/M2/M3 = the monitor a page would open on in the real app. -->
+  <div class="proto-bar" role="navigation" aria-label="Điều hướng prototype">
+    <strong>Prototype</strong>
+    <div class="proto-tabs"></div>
+    <span class="proto-note">Dữ liệu minh họa · không kết nối backend · đăng nhập admin / admin</span>
+  </div>
+  <main id="stage" class="stage"></main>
+  <div id="scrim" class="scrim"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+  <script src="pages-ops.js"></script>
+  <script src="pages-admin.js"></script>
+</body>
+</html>

@@ -6,4 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="CodeTable\code-table.v1.json" LogicalName="WireProtocol.code-table.v1.json" />
+  </ItemGroup>
+
 </Project>

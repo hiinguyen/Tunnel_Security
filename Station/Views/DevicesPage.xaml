@@ -71,11 +71,26 @@
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <Button Style="{StaticResource DkSecondaryButtonStyle}" Content="Xuất báo cáo"/>
                     <Button Style="{StaticResource DkPrimaryButtonStyle}"
-                            Click="AddDeviceButton_Click">
+                            AutomationProperties.Name="Đăng ký thiết bị">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon Glyph="&#xE710;" FontSize="{StaticResource FontSizeSmall}"/>
                             <TextBlock Text="Đăng ký thiết bị"/>
+                            <FontIcon Glyph="&#xE70D;" FontSize="{StaticResource FontSizeXSmall}"/>
                         </StackPanel>
+                        <Button.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                <MenuFlyoutItem Text="Node cảm biến" Click="AddDeviceButton_Click">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE957;"/>
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem Text="Camera Raspberry Pi" Click="AddPiCameraButton_Click">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE714;"/>
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                            </MenuFlyout>
+                        </Button.Flyout>
                     </Button>
                 </StackPanel>
             </Grid>
@@ -120,7 +135,7 @@
                     <TextBlock FontSize="{StaticResource FontSizeCompact}"
                                Foreground="{ThemeResource DkTextMutedBrush}">
                         <Run Text="thuộc"/>
-                        <Run Text="{x:Bind ViewModel.FilteredNodes.Count, Mode=OneWay}"/>
+                        <Run Text="{x:Bind ViewModel.TotalNodes, Mode=OneWay}"/>
                         <Run Text="node"/>
                     </TextBlock>
                 </StackPanel>
@@ -235,6 +250,11 @@
                                 Click="StatusFilter_Tapped"
                                 Padding="12,5"
                                 Content="Hoạt động"/>
+                        <Button x:Name="StatusInactiveBtn" Tag="Chưa hoạt động"
+                                Style="{StaticResource DkSegmentButtonStyle}"
+                                Click="StatusFilter_Tapped"
+                                Padding="12,5"
+                                Content="Chưa hoạt động"/>
                         <Button x:Name="StatusOfflineBtn" Tag="Ngoại tuyến"
                                 Style="{StaticResource DkSegmentButtonStyle}"
                                 Click="StatusFilter_Tapped"

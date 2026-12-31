@@ -151,6 +151,26 @@ namespace Station
             _themeService.ThemeChanged -= OnThemeChanged;
             _idleMonitor.IdleTimeoutReached -= IdleMonitor_IdleTimeoutReached;
             _idleMonitor.Dispose();
+            FinishRecordings();
+        }
+
+        private static readonly TimeSpan RecordingShutdownTimeout = TimeSpan.FromSeconds(5);
+
+        /// <summary>
+        /// Đóng mọi file video đang ghi để chúng có bảng chỉ mục và phát được. Các phiên ghi chạy
+        /// trên thread pool (không cần luồng UI) nên chờ đồng bộ ở đây không gây khóa chết.
+        /// </summary>
+        private static void FinishRecordings()
+        {
+            try
+            {
+                if (!Station.Services.Recording.RecordingService.Instance.StopAllAsync().Wait(RecordingShutdownTimeout))
+                    CrashLog.Write("MainWindow.FinishRecordings", new TimeoutException("Chưa đóng xong file video khi thoát."));
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write("MainWindow.FinishRecordings", ex);
+            }
         }
 
         public void OpenPageInNewWindow<TPage>(string title) where TPage : Page, new()
@@ -165,50 +185,114 @@ namespace Station
                 return;
             }
 
-            // Create new window
-            var newWindow = new Window
-            {
-                Title = $"{title} - Trạm Nghĩa Đô",
-                SystemBackdrop = new MicaBackdrop()
-            };
+            Window? newWindow = null;
+            Frame? frame = null;
 
-            // Create frame with the page
-            var frame = new Frame
+            try
             {
-                Background = Application.Current.Resources["BackgroundSecondaryBrush"] as Microsoft.UI.Xaml.Media.Brush
-            };
+                // Create new window
+                newWindow = new Window
+                {
+                    Title = $"{title} - Trạm Nghĩa Đô",
+                    SystemBackdrop = new MicaBackdrop()
+                };
 
-            frame.Navigate(pageType);
-            newWindow.Content = frame;
+                // Create frame with the page
+                frame = new Frame
+                {
+                    Background = Application.Current.Resources["BackgroundSecondaryBrush"] as Microsoft.UI.Xaml.Media.Brush
+                };
 
-            // Apply current theme
-            if (frame is FrameworkElement element)
+                frame.Navigate(pageType);
+                newWindow.Content = frame;
+
+                // Apply current theme
+                frame.RequestedTheme = _themeService.CurrentTheme;
+
+                // Cửa sổ module cũng nháy đỏ khi có cảnh báo
+                Station.Controls.AlertFlashHost.Attach(newWindow);
+
+                // Multi-monitor control room: move the module onto another display first, then
+                // maximize, since Maximize() fills whichever display the window currently sits on.
+                MoveToModuleDisplay(newWindow);
+                MaximizeWindow(newWindow);
+
+                // Handle window closed event. WinUI raises no Unloaded for the page of a closed
+                // Window, so the page is released explicitly here; otherwise its timers and
+                // data-service subscriptions keep updating a dead visual tree and the app fails
+                // later inside a dispatcher callback.
+                var closingWindow = newWindow;
+                var closingFrame = frame;
+                newWindow.Closed += (s, e) =>
+                {
+                    _idleMonitor.UnregisterWindow(closingWindow);
+                    _openWindows.Remove(pageType);
+                    ReleasePage(closingFrame);
+                    System.Diagnostics.Debug.WriteLine($"Closed window: {title}");
+                };
+
+                // Track the window
+                _openWindows[pageType] = newWindow;
+                _idleMonitor.RegisterWindow(newWindow);
+
+                // Activate the window
+                newWindow.Activate();
+
+                System.Diagnostics.Debug.WriteLine($"Opened new window: {title}");
+            }
+            catch (Exception ex)
             {
-                element.RequestedTheme = _themeService.CurrentTheme;
+                // Page construction or window setup failed: do not leave a half-built, untracked
+                // window (and its page subscriptions) behind.
+                System.Diagnostics.Debug.WriteLine($"Failed to open window '{title}': {ex}");
+                Station.Services.CrashLog.Write($"OpenPageInNewWindow<{pageType.Name}>", ex);
+
+                _openWindows.Remove(pageType);
+                if (newWindow != null)
+                {
+                    _idleMonitor.UnregisterWindow(newWindow);
+                }
+
+                if (frame != null)
+                {
+                    ReleasePage(frame);
+                }
+
+                try
+                {
+                    newWindow?.Close();
+                }
+                catch (Exception closeEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"Failed to close window '{title}': {closeEx.Message}");
+                }
+            }
+        }
+
+        private static void ReleasePage(Frame frame)
+        {
+            try
+            {
+                if (frame.Content is IDisposable disposable)
+                {
+                    disposable.Dispose();
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Error disposing page: {ex.Message}");
             }
 
-            // Cửa sổ module cũng nháy đỏ khi có cảnh báo
-            Station.Controls.AlertFlashHost.Attach(newWindow);
-
-            // Set window to maximized/fullscreen
-            MaximizeWindow(newWindow);
-
-            // Handle window closed event
-            newWindow.Closed += (s, e) =>
+            try
             {
-                _idleMonitor.UnregisterWindow(newWindow);
-                _openWindows.Remove(pageType);
-                System.Diagnostics.Debug.WriteLine($"Closed window: {title}");
-            };
-
-            // Track the window
-            _openWindows[pageType] = newWindow;
-            _idleMonitor.RegisterWindow(newWindow);
-
-            // Activate the window
-            newWindow.Activate();
-
-            System.Diagnostics.Debug.WriteLine($"Opened new window: {title}");
+                // Detaches the page so its Unloaded handlers run and controls such as LiveCharts
+                // charts stop rendering into the closed window.
+                frame.Content = null;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Error detaching page: {ex.Message}");
+            }
         }
 
         public async System.Threading.Tasks.Task LogoutAsync()
@@ -275,6 +359,58 @@ namespace Station
         /// <summary>
         /// Maximize/Fullscreen a window
         /// </summary>
+        private static AppWindow GetAppWindow(Window window)
+        {
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+            var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
+            return AppWindow.GetFromWindowId(windowId);
+        }
+
+        /// <summary>
+        /// Places a module window on the display that is not hosting this dashboard, choosing the
+        /// one with the fewest module windows so several statistics pages spread across monitors.
+        /// With a single display the window stays where it is.
+        /// </summary>
+        private void MoveToModuleDisplay(Window newWindow)
+        {
+            try
+            {
+                var displays = DisplayArea.FindAll();
+                if (displays.Count < 2)
+                {
+                    return;
+                }
+
+                var mainDisplay = DisplayArea.GetFromWindowId(GetAppWindow(this).Id, DisplayAreaFallback.Primary);
+
+                var moduleCountByDisplay = new Dictionary<ulong, int>();
+                foreach (var open in _openWindows.Values)
+                {
+                    try
+                    {
+                        var id = DisplayArea.GetFromWindowId(GetAppWindow(open).Id, DisplayAreaFallback.Nearest).DisplayId.Value;
+                        moduleCountByDisplay[id] = moduleCountByDisplay.GetValueOrDefault(id) + 1;
+                    }
+                    catch (COMException)
+                    {
+                        // Window already closing; it no longer counts toward any display.
+                    }
+                }
+
+                var target = displays
+                    .Where(d => d.DisplayId.Value != mainDisplay.DisplayId.Value)
+                    .OrderBy(d => moduleCountByDisplay.GetValueOrDefault(d.DisplayId.Value))
+                    .First();
+
+                GetAppWindow(newWindow).Move(new Windows.Graphics.PointInt32(target.WorkArea.X, target.WorkArea.Y));
+            }
+            catch (Exception ex)
+            {
+                // Placement is a convenience; a failure must never block opening the page.
+                System.Diagnostics.Debug.WriteLine($"MoveToModuleDisplay failed: {ex.Message}");
+            }
+        }
+
         private static void MaximizeWindow(Window window)
         {
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);

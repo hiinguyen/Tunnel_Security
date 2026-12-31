@@ -7,7 +7,7 @@ using System;
 
 namespace Station.Views
 {
-    public sealed partial class DevicesPage : Page
+    public sealed partial class DevicesPage : Page, IDisposable
     {
         public DevicesViewModel ViewModel { get; }
 
@@ -19,6 +19,12 @@ namespace Station.Views
             SetActiveTab(isJoinRequestsTab: false);
             UpdateStatusButtonStyles(StatusAllBtn);
         }
+
+        /// <summary>
+        /// Called by <c>MainWindow</c> when the hosting window closes; releases the view model's
+        /// data-service subscriptions (WinUI raises no <c>Unloaded</c> for a closed Window).
+        /// </summary>
+        public void Dispose() => ViewModel.Dispose();
 
         /// <summary>
         /// Amber only while there is something to act on; a zero count stays muted so the
@@ -93,6 +99,30 @@ namespace Station.Views
             }
         }
 
+        private async void AddPiCameraButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var dialog = new Station.Dialogs.AddPiCameraDialog(Station.Services.DataServiceLocator.Current)
+                {
+                    XamlRoot = this.XamlRoot
+                };
+                await dialog.ShowAsync();
+            }
+            catch (Exception ex)
+            {
+                Station.Services.CrashLog.Write("DevicesPage.AddPiCamera", ex);
+                var errorDialog = new ContentDialog
+                {
+                    Title = "Lỗi",
+                    Content = $"Không thể mở dialog thêm camera Pi: {ex.Message}",
+                    CloseButtonText = "Đóng",
+                    XamlRoot = this.XamlRoot
+                };
+                await errorDialog.ShowAsync();
+            }
+        }
+
         private void StatusFilter_Tapped(object sender, RoutedEventArgs e)
         {
             if (sender is not Button clicked) return;
@@ -107,13 +137,15 @@ namespace Station.Views
                 ViewModel.SelectedStatus = "Tất cả trạng thái";
             else if (status == "Hoạt động")
                 ViewModel.SelectedStatus = "Hoạt động";
+            else if (status == DevicesViewModel.InactiveStatusFilter)
+                ViewModel.SelectedStatus = DevicesViewModel.InactiveStatusFilter;
             else if (status == "Ngoại tuyến")
                 ViewModel.SelectedStatus = "Ngoại tuyến";
         }
 
         private void UpdateStatusButtonStyles(Button activeBtn)
         {
-            var allBtns = new[] { StatusAllBtn, StatusOnlineBtn, StatusOfflineBtn };
+            var allBtns = new[] { StatusAllBtn, StatusOnlineBtn, StatusInactiveBtn, StatusOfflineBtn };
             
             foreach (var btn in allBtns)
                 ApplySegmentState(btn, btn == activeBtn);
