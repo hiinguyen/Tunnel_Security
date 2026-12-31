@@ -12,7 +12,15 @@ namespace Station.Models
         Closed = 4
     }
 
-    public enum AlertSeverity
+	public enum AlertConclusion
+	{
+		RealAlert = 1,
+		FalseAlarm = 2,
+		Test = 3,
+		Other = 4
+	}
+
+	public enum AlertSeverity
     {
         Low = 0,
         Medium = 1,
@@ -68,16 +76,20 @@ namespace Station.Models
         public DateTimeOffset? AcknowledgedAt { get; set; }
         public DateTimeOffset? ResolvedAt { get; set; }
         public DateTimeOffset? ClosedAt { get; set; }
-        
-        // Processing info
-        public string? AcknowledgedBy { get; set; }
-        public string? ResolvedBy { get; set; }
-        public string? ClosedBy { get; set; }
-        public string? Note { get; set; }
-        public List<AlertNote> Notes { get; set; } = new();
-        
-        // Coordinates for map
-        public double? Lng { get; set; }
+
+		// Processing info
+		public string? AcknowledgedBy { get; set; }
+		public string? ResolvedBy { get; set; }
+		public string? ClosedBy { get; set; }
+
+		public AlertConclusion? Conclusion { get; set; }
+		public string? ResolutionNote { get; set; }
+
+		public string? Note { get; set; }
+		public List<AlertNote> Notes { get; set; } = new();
+
+		// Coordinates for map
+		public double? Lng { get; set; }
         public double? Lat { get; set; }
     }
 

@@ -495,13 +495,20 @@ public class RealDataService : IDataService, IAsyncDisposable
         return System.Threading.Tasks.Task.CompletedTask;
     }
 
-    public System.Threading.Tasks.Task ResolveAlertAsync(string alertId, System.Threading.CancellationToken cancellationToken = default)
-    {
-        if (LocalAlerts.Resolve(ActiveAlerts, a => a.Id == alertId)) AlertsUpdated?.Invoke(this, EventArgs.Empty);
-        return System.Threading.Tasks.Task.CompletedTask;
-    }
+	public System.Threading.Tasks.Task ResolveAlertAsync(string alertId,AlertConclusion conclusion,string? note,System.Threading.CancellationToken cancellationToken = default)
+	{
+		cancellationToken.ThrowIfCancellationRequested();
 
-    public System.Threading.Tasks.Task RefreshAlertsAsync(System.Threading.CancellationToken cancellationToken = default) =>
+		if (LocalAlerts.ResolveManually(
+			ActiveAlerts, alertId, conclusion, note))
+		{
+			AlertsUpdated?.Invoke(this, EventArgs.Empty);
+		}
+
+		return System.Threading.Tasks.Task.CompletedTask;
+	}
+
+	public System.Threading.Tasks.Task RefreshAlertsAsync(System.Threading.CancellationToken cancellationToken = default) =>
         System.Threading.Tasks.Task.CompletedTask;
 
     private void TryGenerateAlert(SimulatedSensor sensor)

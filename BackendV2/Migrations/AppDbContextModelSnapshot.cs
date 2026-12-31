@@ -34,6 +34,9 @@ namespace BackendV2.Migrations
                     b.Property<string>("AcknowledgedBy")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int?>("Conclusion")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -63,6 +66,10 @@ namespace BackendV2.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int")
                         .HasDefaultValue(1);
+
+                    b.Property<string>("ResolutionNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
 
                     b.Property<DateTimeOffset?>("ResolvedAt")
                         .HasColumnType("datetimeoffset");

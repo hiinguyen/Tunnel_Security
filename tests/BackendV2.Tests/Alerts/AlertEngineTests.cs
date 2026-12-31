@@ -37,25 +37,43 @@ public class AlertEngineTests
         Assert.Equal((AlertState.Resolved, AlertEngine.SystemActor, 1), (alert.State, alert.ResolvedBy, alert.Occurrences));
     }
 
-    [Fact]
-    public async Task Radar_alert_stays_open_until_an_operator_closes_it()
-    {
-        await using var host = await GatewayTestHost.CreateAsync();
-        var engine = await host.StartAsync<AlertEngine>();
+	[Fact]
+	public async Task Radar_alert_stays_open_until_an_operator_closes_it()
+	{
+		await using var host = await GatewayTestHost.CreateAsync();
+		var engine = await host.StartAsync<AlertEngine>();
 
-        engine.Post(Level("radar", ReadingLevel.Warning));
-        engine.Post(Level("radar", ReadingLevel.Normal));
-        await FlushAsync(engine);
+		engine.Post(Level("radar", ReadingLevel.Warning));
+		engine.Post(Level("radar", ReadingLevel.Normal));
 
-        var alert = Assert.Single(await AlertsAsync(host));
-        Assert.Equal(AlertState.Open, alert.State);
+		await FlushAsync(engine);
 
-        await engine.ResolveAsync(alert.Id, "operator");
-        alert = Assert.Single(await AlertsAsync(host));
-        Assert.Equal((AlertState.Resolved, "operator"), (alert.State, alert.ResolvedBy));
-    }
+		var alert = Assert.Single(await AlertsAsync(host));
 
-    [Fact]
+		Assert.Equal(AlertState.Open, alert.State);
+
+		await engine.AcknowledgeAsync(alert.Id, "operator");
+
+		await engine.ResolveAsync(
+			alert.Id,
+			"operator",
+			AlertConclusion.Test,
+			"Kiểm thử kết thúc cảnh báo radar");
+
+		alert = Assert.Single(await AlertsAsync(host));
+
+		Assert.Equal(
+			(AlertState.Resolved, "operator"),
+			(alert.State, alert.ResolvedBy));
+
+		Assert.Equal(AlertConclusion.Test, alert.Conclusion);
+
+		Assert.Equal(
+			"Kiểm thử kết thúc cảnh báo radar",
+			alert.ResolutionNote);
+	}
+
+	[Fact]
     public async Task Security_signals_of_one_node_merge_into_one_alert_that_only_escalates()
     {
         await using var host = await GatewayTestHost.CreateAsync();
@@ -142,9 +160,18 @@ public class AlertEngineTests
         var engine = await host.StartAsync<AlertEngine>();
         engine.Post(Event(AlertRules.Intrusion, 2101));
         await FlushAsync(engine);
-        await engine.ResolveAsync(engine.Snapshot.Alerts.Single().Id, "operator");
+		var alertId = engine.Snapshot.Alerts.Single().Id;
 
-        engine.Post(Event(AlertRules.Intrusion, 2101));
+		await engine.AcknowledgeAsync(
+			alertId, "operator");
+
+		await engine.ResolveAsync(
+			alertId,
+			"operator",
+			AlertConclusion.Test,
+			"Kiểm thử tạo lại cảnh báo");
+
+		engine.Post(Event(AlertRules.Intrusion, 2101));
         await FlushAsync(engine);
 
         Assert.Equal(2, (await AlertsAsync(host)).Count);

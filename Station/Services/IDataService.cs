@@ -42,11 +42,14 @@ public interface IDataService
     /// <summary>Xác nhận cảnh báo ở nguồn dữ liệu; ném exception khi nguồn không nhận.</summary>
     Task AcknowledgeAlertAsync(string alertId, CancellationToken cancellationToken = default);
 
-    /// <summary>Kết thúc cảnh báo ở nguồn dữ liệu; ném exception khi nguồn không nhận.</summary>
-    Task ResolveAlertAsync(string alertId, CancellationToken cancellationToken = default);
 
-    /// <summary>Tải lại cảnh báo từ nguồn dữ liệu.</summary>
-    Task RefreshAlertsAsync(CancellationToken cancellationToken = default);
+	/// <summary>
+	/// Kết thúc cảnh báo kèm kết luận và ghi chú.
+	/// </summary>
+	Task ResolveAlertAsync(	string alertId,	AlertConclusion conclusion,	string? note, CancellationToken cancellationToken = default);
+
+	/// <summary>Tải lại cảnh báo từ nguồn dữ liệu.</summary>
+	Task RefreshAlertsAsync(CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<JoinRequestNotification>> GetPendingJoinRequestsAsync();
     Task<bool> ApproveJoinRequestAsync(int requestId, byte nodeByteId);

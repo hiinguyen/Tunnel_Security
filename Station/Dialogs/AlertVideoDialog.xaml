@@ -233,6 +233,57 @@
                             </Border>
                         </StackPanel>
 
+                        <StackPanel x:Name="ResolutionPanel"
+            Visibility="Collapsed">
+
+                            <TextBlock Text="KẾT QUẢ XỬ LÝ"
+               Style="{StaticResource DlgSectionLabelStyle}"/>
+
+                            <Border Background="{ThemeResource DkSurfaceBrush}"
+            BorderBrush="{ThemeResource DkBorderBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="14">
+
+                                <StackPanel Spacing="8">
+
+                                    <TextBlock Text="Đã kết thúc"
+                       FontWeight="SemiBold"
+                       Foreground="{ThemeResource DkGreenBrush}"/>
+
+                                    <TextBlock Text="Kết luận"
+                       Style="{StaticResource DkLabelStyle}"/>
+
+                                    <TextBlock x:Name="ConclusionValueText"
+                       FontWeight="SemiBold"
+                       Foreground="{ThemeResource DkTextPrimaryBrush}"
+                       TextWrapping="Wrap"/>
+
+                                    <TextBlock Text="Ghi chú"
+                       Style="{StaticResource DkLabelStyle}"/>
+
+                                    <TextBlock x:Name="ResolutionNoteValueText"
+                       Foreground="{ThemeResource DkTextSecondaryBrush}"
+                       TextWrapping="Wrap"/>
+
+                                    <TextBlock Text="Người kết thúc"
+                       Style="{StaticResource DkLabelStyle}"/>
+
+                                    <TextBlock x:Name="ResolvedByValueText"
+                       Foreground="{ThemeResource DkTextPrimaryBrush}"
+                       TextWrapping="Wrap"/>
+
+                                    <TextBlock Text="Thời gian kết thúc"
+                       Style="{StaticResource DkLabelStyle}"/>
+
+                                    <TextBlock x:Name="ResolvedAtValueText"
+                       Foreground="{ThemeResource DkTextPrimaryBrush}"
+                       TextWrapping="Wrap"/>
+
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
                         <StackPanel>
                             <TextBlock Text="HƯỚNG DẪN XỬ LÝ" Style="{StaticResource DlgSectionLabelStyle}"/>
                             <Border Background="{ThemeResource DkSurfaceBrush}"

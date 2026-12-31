@@ -71,7 +71,51 @@ namespace Station.Dialogs
                 : $"Đang diễn ra · {minutes} phút trước";
 
             AlertCategoryText.Text = "Phát hiện bởi hệ thống · Cảnh báo tự động";
-        }
+
+			var isResolved = _alert.State is
+	AlertState.Resolved or AlertState.Closed;
+
+			ResolutionPanel.Visibility = isResolved
+				? Visibility.Visible
+				: Visibility.Collapsed;
+
+			// Chỉ cho phép xác nhận cảnh báo mới.
+			AcknowledgeButton.Visibility =
+				_alert.State == AlertState.Unprocessed
+					? Visibility.Visible
+					: Visibility.Collapsed;
+
+			AcknowledgeButton.Content = "Xác nhận";
+
+			// Đã có nút Đóng, không cần nút Bỏ qua cảnh báo.
+			DismissButton.Visibility = Visibility.Collapsed;
+
+			if (isResolved)
+			{
+				ConclusionValueText.Text = _alert.Conclusion switch
+				{
+					AlertConclusion.RealAlert => "Cảnh báo thật",
+					AlertConclusion.FalseAlarm => "Báo giả",
+					AlertConclusion.Test => "Thử nghiệm",
+					AlertConclusion.Other => "Khác",
+					_ => "Chưa có kết luận"
+				};
+
+				ResolutionNoteValueText.Text =
+					string.IsNullOrWhiteSpace(_alert.ResolutionNote)
+						? "Không có ghi chú"
+						: _alert.ResolutionNote;
+
+				ResolvedByValueText.Text = _alert.ResolvedBy ?? "-";
+
+				ResolvedAtValueText.Text =
+					_alert.ResolvedAt?.ToString(
+						"HH:mm:ss dd/MM/yyyy") ?? "-";
+
+				AlertDurationText.Text = "Đã kết thúc";
+				AlertDurationText.Foreground = Res("DkGreenBrush");
+			}
+		}
 
         private static Brush Res(string key) => (Brush)Station.Services.ThemeBrushes.Get(key);
 

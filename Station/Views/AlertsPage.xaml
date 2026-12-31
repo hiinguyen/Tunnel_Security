@@ -372,21 +372,36 @@
                                         </Border>
 
                                         <!-- Actions -->
+                                        <!-- Actions -->
                                         <StackPanel Grid.Column="5"
-                                                    Orientation="Horizontal" Spacing="6"
-                                                    HorizontalAlignment="Right"
-                                                    VerticalAlignment="Center">
+            Orientation="Horizontal"
+            Spacing="6"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Center">
+
                                             <Button Content="Xác nhận"
-                                                    Tag="{Binding}"
-                                                    Click="AcknowledgeRowButton_Click"
-                                                    Visibility="{Binding CanAcknowledge, Converter={StaticResource BoolToVisibilityConverter}}"
-                                                    Style="{StaticResource DkPrimaryButtonStyle}"
-                                                    Padding="12,6" MinHeight="32"/>
+            Tag="{Binding}"
+            Click="AcknowledgeRowButton_Click"
+            Visibility="{Binding CanAcknowledge, Converter={StaticResource BoolToVisibilityConverter}}"
+            Style="{StaticResource DkPrimaryButtonStyle}"
+            Padding="12,6"
+            MinHeight="32"/>
+
+                                            <Button Content="Kết thúc"
+            Tag="{Binding}"
+            Click="ResolveRowButton_Click"
+            Visibility="{Binding CanResolve, Converter={StaticResource BoolToVisibilityConverter}}"
+            Style="{StaticResource DkPrimaryButtonStyle}"
+            Padding="12,6"
+            MinHeight="32"/>
+
                                             <Button Content="Chi tiết"
-                                                    Tag="{Binding}"
-                                                    Click="DetailRowButton_Click"
-                                                    Style="{StaticResource DkSecondaryButtonStyle}"
-                                                    Padding="12,6" MinHeight="32"/>
+            Tag="{Binding}"
+            Click="DetailRowButton_Click"
+            Style="{StaticResource DkSecondaryButtonStyle}"
+            Padding="12,6"
+            MinHeight="32"/>
+
                                         </StackPanel>
                                     </Grid>
                                 </DataTemplate>

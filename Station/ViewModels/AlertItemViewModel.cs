@@ -67,15 +67,28 @@ namespace Station.ViewModels
         public DateTimeOffset? ResolvedAt { get; set; }
         public DateTimeOffset? ClosedAt { get; set; }
 
-        // Processing
-        public string? AcknowledgedBy { get; set; }
-        public string? ResolvedBy { get; set; }
-        public string? ClosedBy { get; set; }
-        public string? Note { get; set; }
-        public List<AlertNote> Notes { get; set; } = new();
+		// Processing
+		public string? AcknowledgedBy { get; set; }
+		public string? ResolvedBy { get; set; }
+		public string? ClosedBy { get; set; }
 
-        // Coordinates
-        public double? Lng { get; set; }
+		public AlertConclusion? Conclusion { get; set; }
+		public string? ResolutionNote { get; set; }
+
+		public string? Note { get; set; }
+		public List<AlertNote> Notes { get; set; } = new();
+
+		public string ConclusionText => Conclusion switch
+		{
+			AlertConclusion.RealAlert => "Cảnh báo thật",
+			AlertConclusion.FalseAlarm => "Báo giả",
+			AlertConclusion.Test => "Thử nghiệm",
+			AlertConclusion.Other => "Khác",
+			_ => "Chưa có kết luận"
+		};
+
+		// Coordinates
+		public double? Lng { get; set; }
         public double? Lat { get; set; }
 
         // Status selection
@@ -131,11 +144,13 @@ namespace Station.ViewModels
                 CreatedAt = alert.CreatedAt,
                 AcknowledgedAt = alert.AcknowledgedAt,
                 AcknowledgedBy = alert.AcknowledgedBy,
-                ResolvedAt = alert.ResolvedAt,
-                ResolvedBy = alert.ResolvedBy,
-                Lng = alert.Lng,
-                Lat = alert.Lat
-            };
+				ResolvedAt = alert.ResolvedAt,
+				ResolvedBy = alert.ResolvedBy,
+				Conclusion = alert.Conclusion,
+				ResolutionNote = alert.ResolutionNote,
+				Lng = alert.Lng,
+				Lat = alert.Lat
+			};
             item.InitializeSelectedStatus();
             return item;
         }
@@ -192,8 +207,8 @@ namespace Station.ViewModels
         public bool IsOpen => State is not (AlertState.Resolved or AlertState.Closed);
         public bool CanAcknowledge => State == AlertState.Unprocessed;
         public bool CanProcess => State == AlertState.Acknowledged || State == AlertState.Unprocessed;
-        public bool CanResolve => State == AlertState.InProgress || State == AlertState.Acknowledged;
-        public bool CanClose => State == AlertState.Resolved;
+		public bool CanResolve => State == AlertState.Acknowledged;
+		public bool CanClose => State == AlertState.Resolved;
 
         #endregion
 

@@ -12,7 +12,9 @@ namespace Station.Views
     {
         private bool _isDisposed;
 
-        public AlertsViewModel ViewModel { get; }
+		private bool _resolveDialogOpen;
+
+		public AlertsViewModel ViewModel { get; }
 
         public AlertsPage()
         {
@@ -165,28 +167,165 @@ namespace Station.Views
                 ViewModel.AcknowledgeAlertCommand.Execute(alert);
         }
 
-        private async void DetailRowButton_Click(object sender, RoutedEventArgs e)
+		private async void ResolveRowButton_Click(
+	object sender,
+	RoutedEventArgs e)
+		{
+			if (sender is not Button button ||
+				button.Tag is not AlertItemViewModel alert ||
+				!alert.CanResolve ||
+				_resolveDialogOpen ||
+				_isDisposed ||
+				XamlRoot is null)
+			{
+				return;
+			}
+
+			_resolveDialogOpen = true;
+
+			try
+			{
+				var choices = new[]
+				{
+			AlertConclusion.RealAlert,
+			AlertConclusion.FalseAlarm,
+			AlertConclusion.Test,
+			AlertConclusion.Other
+		};
+
+				var conclusionBox = new ComboBox
+				{
+					Header = "Kết luận (*)",
+					PlaceholderText = "Chọn kết luận cảnh báo",
+					HorizontalAlignment = HorizontalAlignment.Stretch
+				};
+
+				conclusionBox.Items.Add("Cảnh báo thật");
+				conclusionBox.Items.Add("Báo giả");
+				conclusionBox.Items.Add("Thử nghiệm");
+				conclusionBox.Items.Add("Khác");
+
+				var noteBox = new TextBox
+				{
+					Header = "Ghi chú",
+					PlaceholderText = "Nhập nội dung xử lý (không bắt buộc)",
+					AcceptsReturn = true,
+					TextWrapping = TextWrapping.Wrap,
+					MaxLength = 1000,
+					MinHeight = 100,
+					MaxHeight = 180
+				};
+
+				var content = new StackPanel
+				{
+					Spacing = 16
+				};
+
+				content.Children.Add(new TextBlock
+				{
+					Text = alert.Title,
+					FontSize = 16,
+					FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+					TextWrapping = TextWrapping.Wrap
+				});
+
+				content.Children.Add(new TextBlock
+				{
+					Text = $"Vị trí: {alert.NodeName}\n" +
+						   $"Tuyến: {alert.LineName}\n" +
+						   $"Mức độ: {alert.SeverityText}",
+					TextWrapping = TextWrapping.Wrap
+				});
+
+				content.Children.Add(conclusionBox);
+				content.Children.Add(noteBox);
+
+				content.Children.Add(new TextBlock
+				{
+					Text = "Vui lòng chọn kết luận trước khi kết thúc cảnh báo.",
+					FontSize = 12,
+					Opacity = 0.7,
+					TextWrapping = TextWrapping.Wrap
+				});
+
+				var dialog = new ContentDialog
+				{
+					Title = "Kết thúc cảnh báo",
+					Content = content,
+					PrimaryButtonText = "Kết thúc",
+					CloseButtonText = "Hủy",
+					DefaultButton = ContentDialogButton.Close,
+					IsPrimaryButtonEnabled = false,
+					XamlRoot = this.XamlRoot,
+					RequestedTheme =
+						Station.Services.ThemeService.Instance.CurrentTheme
+				};
+
+				conclusionBox.SelectionChanged += (_, _) =>
+				{
+					dialog.IsPrimaryButtonEnabled =
+						conclusionBox.SelectedIndex >= 0 &&
+						conclusionBox.SelectedIndex < choices.Length;
+				};
+
+				var result = await dialog.ShowAsync();
+
+				if (result == ContentDialogResult.Primary &&
+					!_isDisposed &&
+					conclusionBox.SelectedIndex >= 0 &&
+					conclusionBox.SelectedIndex < choices.Length)
+				{
+					var conclusion =
+						choices[conclusionBox.SelectedIndex];
+
+					await ViewModel.ResolveAlertAsync(
+						alert,
+						conclusion,
+						noteBox.Text);
+				}
+			}
+			finally
+			{
+				_resolveDialogOpen = false;
+			}
+		}
+
+		private async void DetailRowButton_Click(object sender, RoutedEventArgs e)
         {
             if (sender is Button btn && btn.Tag is AlertItemViewModel alertVm)
             {
                 if (!string.IsNullOrEmpty(alertVm.CameraId))
                 {
-                    // Has camera — open AlertVideoDialog
-                    var alert = new Alert
-                    {
-                        Title = alertVm.Title,
-                        Description = alertVm.Description,
-                        Severity = alertVm.Severity,
-                        CameraId = alertVm.CameraId,
-                        NodeId = alertVm.NodeId,
-                        NodeName = alertVm.NodeName,
-                        LineName = alertVm.LineName,
-                        CreatedAt = alertVm.CreatedAt,
-                        SensorValue = alertVm.SensorValue,
-                        SensorUnit = alertVm.SensorUnit,
-                        Threshold = alertVm.Threshold
-                    };
-                    var videoDialog = new AlertVideoDialog(alert) { XamlRoot = this.XamlRoot };
+					// Has camera — open AlertVideoDialog
+					var alert = new Alert
+					{
+						Id = alertVm.Id,
+						Title = alertVm.Title,
+						Description = alertVm.Description,
+						Category = alertVm.Category,
+						Severity = alertVm.Severity,
+						State = alertVm.State,
+
+						CameraId = alertVm.CameraId,
+						NodeId = alertVm.NodeId,
+						NodeName = alertVm.NodeName,
+						LineId = alertVm.LineId,
+						LineName = alertVm.LineName,
+
+						CreatedAt = alertVm.CreatedAt,
+						AcknowledgedAt = alertVm.AcknowledgedAt,
+						AcknowledgedBy = alertVm.AcknowledgedBy,
+						ResolvedAt = alertVm.ResolvedAt,
+						ResolvedBy = alertVm.ResolvedBy,
+
+						Conclusion = alertVm.Conclusion,
+						ResolutionNote = alertVm.ResolutionNote,
+
+						SensorValue = alertVm.SensorValue,
+						SensorUnit = alertVm.SensorUnit,
+						Threshold = alertVm.Threshold
+					};
+					var videoDialog = new AlertVideoDialog(alert) { XamlRoot = this.XamlRoot };
                     await videoDialog.ShowAsync();
                     if (videoDialog.WasAcknowledged)
                         ViewModel.AcknowledgeAlertCommand.Execute(alertVm);
@@ -219,7 +358,21 @@ namespace Station.Views
             sb.AppendLine($"Nút:        {a.NodeName}");
             sb.AppendLine($"Thời gian:  {a.CreatedAtFormatted}");
             sb.AppendLine($"Trạng thái: {a.StateText}");
-            if (!string.IsNullOrEmpty(a.SensorId))
+			if (a.State is AlertState.Resolved or AlertState.Closed)
+			{
+				sb.AppendLine($"Kết luận: {a.ConclusionText}");
+
+				sb.AppendLine(
+					$"Ghi chú: {a.ResolutionNote ?? "Không có"}");
+
+				sb.AppendLine(
+					$"Người kết thúc: {a.ResolvedBy ?? "-"}");
+
+				sb.AppendLine(
+					$"Thời gian kết thúc: " +
+					$"{a.ResolvedAt?.ToString("HH:mm:ss dd/MM/yyyy") ?? "-"}");
+			}
+			if (!string.IsNullOrEmpty(a.SensorId))
                 sb.AppendLine($"Cảm biến:   {a.SensorName} = {a.SensorValue:F1} {a.SensorUnit} (ngưỡng: {a.Threshold:F1})");
             sb.AppendLine();
             sb.Append(a.Description);

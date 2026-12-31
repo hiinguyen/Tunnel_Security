@@ -95,8 +95,16 @@ public sealed class AlertEngine : BackgroundService, IAlertSink
 	public Task<Alert?> AcknowledgeAsync(Guid alertId, string actor) =>
 		RunAsync(() => ChangeAlertAsync(alertId, AlertState.Acknowledged, actor));
 
-	public Task<Alert?> ResolveAsync(Guid alertId, string actor) =>
-		RunAsync(() => ChangeAlertAsync(alertId, AlertState.Resolved, actor));
+	public Task<Alert?> ResolveAsync(
+	Guid alertId,string actor,AlertConclusion conclusion,string? note = null)
+	{
+		return RunAsync(() => ChangeAlertAsync(
+			alertId,
+			AlertState.Resolved,
+			actor,
+			conclusion,
+			note));
+	}
 
 	public Task<Incident?> SetIncidentStateAsync(Guid incidentId, IncidentState state, string actor, string? note) =>
 		RunAsync(() => ChangeIncidentAsync(incidentId, state, actor, note));
@@ -489,7 +497,7 @@ public sealed class AlertEngine : BackgroundService, IAlertSink
 		await PublishIncidentAsync(incident);
 	}
 
-	private async Task<Alert?> ChangeAlertAsync(Guid alertId, AlertState state, string actor)
+	private async Task<Alert?> ChangeAlertAsync(Guid alertId,AlertState state,string actor,AlertConclusion? conclusion = null,string? note = null)
 	{
 		var alert = _activeByKey.Values.FirstOrDefault(a => a.Id == alertId);
 		if (alert is null)
@@ -499,6 +507,32 @@ public sealed class AlertEngine : BackgroundService, IAlertSink
 
 		if (state == AlertState.Resolved)
 		{
+			if (alert.State != AlertState.Acknowledged)
+			{
+				throw new AlertStateConflictException(
+					"Phải xác nhận cảnh báo trước khi đóng.");
+			}
+
+			if (conclusion is null ||
+				!Enum.IsDefined(conclusion.Value))
+			{
+				throw new ArgumentException(
+					"Kết luận xử lý không hợp lệ.");
+			}
+
+			if (note is { Length: > 1000 })
+			{
+				throw new ArgumentException(
+					"Ghi chú không được vượt quá 1000 ký tự.");
+			}
+
+			alert.Conclusion = conclusion.Value;
+
+			alert.ResolutionNote =
+				string.IsNullOrWhiteSpace(note)
+					? null
+					: note.Trim();
+
 			await ResolveAsync(alert, actor);
 			return alert;
 		}
@@ -683,11 +717,16 @@ public sealed class AlertEngine : BackgroundService, IAlertSink
 		_uplink.RequestSafetyRefresh();
 	}
 
-	private Task<T?> RunAsync<T>(Func<Task<T?>> work) where T : class
+	private async Task<T?> RunAsync<T>(
+	Func<Task<T?>> work) where T : class
 	{
-		var done = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
-		Post(new OperatorRequest(async () => await work(), done));
-		return done.Task.ContinueWith(t => (T?)t.Result, TaskContinuationOptions.ExecuteSynchronously);
+		var done = new TaskCompletionSource<object?>(
+			TaskCreationOptions.RunContinuationsAsynchronously);
+
+		Post(new OperatorRequest(
+			async () => await work(), done));
+
+		return (T?)await done.Task;
 	}
 
 	private void RefreshSnapshot() =>

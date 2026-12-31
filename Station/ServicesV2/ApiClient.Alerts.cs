@@ -29,10 +29,44 @@ namespace Station.ServicesV2
             PostAlertActionAsync(alertId, "acknowledge", "xác nhận cảnh báo", cancellationToken);
 
         /// <inheritdoc cref="AcknowledgeAlertAsync"/>
-        public Task<BackendAlertDto?> ResolveAlertAsync(Guid alertId, CancellationToken cancellationToken = default) =>
-            PostAlertActionAsync(alertId, "resolve", "kết thúc cảnh báo", cancellationToken);
 
-        private async Task<BackendAlertDto?> PostAlertActionAsync(
+		public Task<BackendAlertDto?> ResolveAlertAsync(Guid alertId,int conclusion,string? note,CancellationToken cancellationToken = default) => PostAlertActionAsync(
+		alertId,"resolve","kết thúc cảnh báo",cancellationToken,
+		new
+		{
+			conclusion,
+			note
+		});
+
+		private async Task<BackendAlertDto?> PostAlertActionAsync(Guid alertId,string action,string actionText,	CancellationToken cancellationToken,object? body = null)
+		{
+			using var response = await SendAuthorizedAsync(
+				async ct =>
+				{
+					using var content = body is null
+						? null
+						: JsonContent.Create(body);
+
+					return await _http.PostAsync(
+						$"/api/alerts/{alertId}/{action}",
+						content,
+						ct);
+				},
+				cancellationToken);
+
+			if (response.StatusCode == HttpStatusCode.NotFound)
+				return null;
+
+			await EnsureSuccessAsync(response, actionText);
+
+			return await response.Content
+				.ReadFromJsonAsync<BackendAlertDto>(
+					_jsonOpts,
+					cancellationToken)
+				?? throw new InvalidOperationException(
+					"BackendV2 trả về cảnh báo rỗng.");
+		}
+		private async Task<BackendAlertDto?> PostAlertActionAsync(
             Guid alertId, string action, string actionText, CancellationToken cancellationToken)
         {
             using var response = await SendAuthorizedAsync(

@@ -40,4 +40,44 @@ internal static class LocalAlerts
 
         return ended.Count > 0;
     }
+
+	public static bool ResolveManually(
+	ObservableCollection<Alert> active,
+	string alertId,
+	AlertConclusion conclusion,
+	string? note)
+	{
+		var alert = active.FirstOrDefault(a => a.Id == alertId);
+
+		if (alert is null)
+		{
+			throw new InvalidOperationException(
+				"Không tìm thấy cảnh báo đang mở.");
+		}
+
+		if (alert.State != AlertState.Acknowledged)
+		{
+			throw new InvalidOperationException(
+				"Phải xác nhận cảnh báo trước khi kết thúc.");
+		}
+
+		if (!Enum.IsDefined(typeof(AlertConclusion), conclusion))
+		{
+			throw new ArgumentException(
+				"Kết luận cảnh báo không hợp lệ.");
+		}
+
+		if (note is { Length: > 1000 })
+		{
+			throw new ArgumentException(
+				"Ghi chú không được vượt quá 1000 ký tự.");
+		}
+
+		alert.Conclusion = conclusion;
+		alert.ResolutionNote = string.IsNullOrWhiteSpace(note)
+			? null
+			: note.Trim();
+
+		return Resolve(active, a => a.Id == alertId);
+	}
 }

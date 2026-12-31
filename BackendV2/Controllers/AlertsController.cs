@@ -11,6 +11,8 @@ namespace BackendV2.Controllers;
 
 public sealed record IncidentNoteRequest([StringLength(1000)] string? Note);
 
+public sealed record ResolveAlertRequest( [Required] AlertConclusion? Conclusion,[StringLength(1000)] string? Note);
+
 /// <summary>Cảnh báo: liệt kê, xác nhận, đóng. Danh sách có giới hạn số dòng để không trả về toàn bộ lịch sử.</summary>
 [ApiController]
 [Route("api/alerts")]
@@ -64,12 +66,43 @@ public class AlertsController : ControllerBase
 
     [HttpPost("{id:guid}/resolve")]
     [Authorize(Policy = Policies.AlertManagement)]
-    public async Task<ActionResult<Alert>> Resolve(Guid id) =>
-        await _engine.ResolveAsync(id, User.Actor()) is { } alert ? Ok(alert) : NotFound();
+    public async Task<ActionResult<Alert>> Resolve(
+    Guid id,
+    [FromBody] ResolveAlertRequest request)
+    {
+        if (request.Conclusion is not { } conclusion ||
+            !Enum.IsDefined(conclusion))
+        {
+            return BadRequest(new
+            {
+                message = "Phải chọn kết luận xử lý hợp lệ."
+            });
+        }
+
+        try
+        {
+            var alert = await _engine.ResolveAsync(
+                id,
+                User.Actor(),
+                conclusion,
+                request.Note);
+
+            return alert is not null
+                ? Ok(alert)
+                : NotFound();
+        }
+        catch (AlertStateConflictException ex)
+        {
+            return Conflict(new
+            {
+                message = ex.Message
+            });
+        }
+    }
 }
 
-/// <summary>Tình huống: liệt kê, chuyển sang đang xử lý, đóng.</summary>
-[ApiController]
+	/// <summary>Tình huống: liệt kê, chuyển sang đang xử lý, đóng.</summary>
+	[ApiController]
 [Route("api/incidents")]
 [Authorize]
 public class IncidentsController : ControllerBase

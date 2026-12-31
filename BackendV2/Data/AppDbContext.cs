@@ -102,9 +102,10 @@ public class AppDbContext : DbContext
             e.Property(x => x.Rule).HasMaxLength(64);
             e.Property(x => x.SensorKind).HasMaxLength(32);
             e.Property(x => x.Message).HasMaxLength(512);
-            e.Property(x => x.Occurrences).HasDefaultValue(1);
-            e.HasIndex(x => new { x.State, x.CreatedAt });
-            e.HasIndex(x => new { x.LineId, x.CreatedAt });
+			e.Property(x => x.Occurrences).HasDefaultValue(1);
+			e.Property(x => x.ResolutionNote).HasMaxLength(1000);
+			e.HasIndex(x => new { x.State, x.CreatedAt });
+			e.HasIndex(x => new { x.LineId, x.CreatedAt });
             e.HasIndex(x => x.Key);
             e.HasOne<Incident>().WithMany().HasForeignKey(x => x.IncidentId).OnDelete(DeleteBehavior.SetNull);
         });

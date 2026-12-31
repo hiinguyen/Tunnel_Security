@@ -1,5 +1,6 @@
 namespace BackendV2.Models;
 
+
 public enum AlertSeverity
 {
     Low,
@@ -13,6 +14,17 @@ public enum AlertState
     Open,
     Acknowledged,
     Resolved
+}
+
+/// <summary>
+/// Kết luận của người trực khi đóng cảnh báo.
+/// </summary>
+public enum AlertConclusion
+{
+	RealAlert = 1,
+	FalseAlarm = 2,
+	Test = 3,
+	Other = 4
 }
 
 /// <summary>Thứ tự khai báo là thứ tự ưu tiên khi một tình huống gộp nhiều loại cảnh báo.</summary>
@@ -60,10 +72,16 @@ public class Alert
     public DateTimeOffset? ResolvedAt { get; set; }
     public string? ResolvedBy { get; set; }
 
-    /// <summary>Số tín hiệu đã gộp vào cảnh báo này (cảnh báo an ninh gộp theo Node khi còn mở).</summary>
-    public int Occurrences { get; set; } = 1;
+	/// <summary>
+	/// Số tín hiệu đã gộp vào cảnh báo này.
+	/// </summary>
+	public int Occurrences { get; set; } = 1;
 
-    public Guid? IncidentId { get; set; }
+	// Kết luận và ghi chú khi đóng cảnh báo.
+	public AlertConclusion? Conclusion { get; set; }
+	public string? ResolutionNote { get; set; }
+
+	public Guid? IncidentId { get; set; }
 }
 
 /// <summary>Tình huống (bản tin "Tình huống" của uplink): nhóm các cảnh báo liên quan trên cùng một tuyến.</summary>
