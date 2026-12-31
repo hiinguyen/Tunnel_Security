@@ -56,6 +56,20 @@ public class CommandJournalTests
     }
 
     [Fact]
+    public async Task Outcome_is_stored_even_when_the_station_stops_before_the_background_loop_ran()
+    {
+        await using var host = await GatewayTestHost.CreateAsync();
+        var journal = host.Get<CommandJournal>();
+        var id = Guid.NewGuid();
+        await journal.CreateAsync(Saved(id), null, CancellationToken.None);
+        journal.Update(Saved(id) with { Stage = CommandStage.Succeeded, FinishedAt = GatewayTestHost.T0 });
+
+        await journal.StopAsync(CancellationToken.None);
+
+        Assert.Equal(CommandStage.Succeeded, (await journal.FindAsync(id, CancellationToken.None))!.Stage);
+    }
+
+    [Fact]
     public async Task Stored_outcome_is_never_replaced()
     {
         await using var host = await GatewayTestHost.CreateAsync();

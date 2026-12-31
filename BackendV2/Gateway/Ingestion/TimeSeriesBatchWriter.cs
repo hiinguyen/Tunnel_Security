@@ -63,6 +63,17 @@ public abstract class TimeSeriesBatchWriter<T> : BackgroundService where T : cla
 
     public void Enqueue(T row) => _queue.Writer.TryWrite(row);
 
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        await base.StopAsync(cancellationToken);
+        if (QueueLength > 0 && ExecuteTask is null or { IsCompleted: true })
+        {
+            // Dừng quá sớm thì vòng nền có thể chưa từng được chạy, nên chưa ai ghi nốt hàng đợi.
+            using var timeout = new CancellationTokenSource(ShutdownDrainTimeout);
+            await DrainOnShutdownAsync([], timeout.Token);
+        }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Lần ghi đang dở lúc dừng được cho thêm thời gian thay vì bị hủy giữa chừng: hủy sau khi CSDL đã nhận sẽ ghi trùng.

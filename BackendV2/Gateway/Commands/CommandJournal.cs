@@ -37,6 +37,16 @@ public sealed class CommandJournal(IServiceScopeFactory scopeFactory, TimeProvid
         await base.StartAsync(cancellationToken);
     }
 
+    /// <summary>Ghi nốt ở đây chứ không ở vòng nền: dừng quá sớm thì vòng nền có thể chưa từng được chạy.</summary>
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        await base.StopAsync(cancellationToken);
+        if (ExecuteTask is null or { IsCompleted: true })
+        {
+            await DrainAsync();
+        }
+    }
+
     public async Task CreateAsync(CommandSnapshot command, JsonObject? args, CancellationToken ct)
     {
         using var scope = scopeFactory.CreateScope();
@@ -68,20 +78,13 @@ public sealed class CommandJournal(IServiceScopeFactory scopeFactory, TimeProvid
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        try
+        while (await _updates.Reader.WaitToReadAsync(stoppingToken))
         {
-            while (await _updates.Reader.WaitToReadAsync(stoppingToken))
+            while (_updates.Reader.TryPeek(out var command))
             {
-                while (_updates.Reader.TryPeek(out var command))
-                {
-                    await StoreWithRetryAsync(command, stoppingToken);
-                    _updates.Reader.TryRead(out _);
-                }
+                await StoreWithRetryAsync(command, stoppingToken);
+                _updates.Reader.TryRead(out _);
             }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            await DrainAsync();
         }
     }
 

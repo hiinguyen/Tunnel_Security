@@ -154,6 +154,17 @@ public sealed class TimeSeriesWriterTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Rows_are_written_even_when_the_station_stops_before_the_background_loop_ran()
+    {
+        var writer = Readings();
+        writer.Enqueue(Row(1));
+
+        await writer.StopAsync(CancellationToken.None);
+
+        Assert.Equal([1], await StoredAsync());
+    }
+
+    [Fact]
     public async Task Row_the_database_rejects_on_shutdown_does_not_lose_the_others()
     {
         var writer = Readings();
