@@ -28,6 +28,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\WireProtocol\WireProtocol.csproj" />
+    <ProjectReference Include="..\MediaRecording\MediaRecording.csproj" />
   </ItemGroup>
 
 </Project>

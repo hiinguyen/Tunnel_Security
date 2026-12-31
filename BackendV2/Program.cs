@@ -4,6 +4,7 @@ using BackendV2.Hubs;
 using BackendV2.Services;
 using BackendV2.Middlewares;
 using BackendV2.Auth;
+using BackendV2.Clips;
 using BackendV2.Gateway;
 using BackendV2.Models;
 using Microsoft.AspNetCore.DataProtection;
@@ -102,6 +103,7 @@ if (OperatingSystem.IsWindows())
 builder.Services.AddGateway(builder.Configuration);
 
 builder.Services.AddSingleton<CameraRelayRegistry>();
+builder.Services.AddClipCapture(builder.Configuration, builder.Environment.ContentRootPath);
 
 var app = builder.Build();
 

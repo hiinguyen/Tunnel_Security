@@ -231,6 +231,8 @@ _pkginfo.txt
 *.appxupload
 CameraPublisherSim/Videos/
 
+code-pi/
+
 # Visual Studio cache files
 # files ending in .cache can be ignored
 *.[Cc]ache
@@ -386,3 +388,8 @@ BackendV2/keys/
 NodeAgent/dev/device.key
 
 Installer/
+
+# Auto-captured camera clips (BackendV2 ClipCaptureService). On Windows this is the same folder as the
+# BackendV2/Clips source, so keep the code tracked.
+BackendV2/clips/*
+!BackendV2/clips/*.cs
