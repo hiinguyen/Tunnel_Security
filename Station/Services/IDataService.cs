@@ -51,4 +51,20 @@ public interface IDataService
     Task<IReadOnlyList<JoinRequestNotification>> GetPendingJoinRequestsAsync();
     Task<bool> ApproveJoinRequestAsync(int requestId, byte nodeByteId);
     Task<bool> RejectJoinRequestAsync(int requestId, string? reason = null);
+
+    /// <summary>
+    /// Đăng ký 1 thiết bị Raspberry Pi có camera (code-pi/pi_cam/camera_publisher.py).
+    /// Thành công thì Cameras/Nodes đã có thiết bị mới và TopologyLoaded đã được raise.
+    /// </summary>
+    Task<PiCameraRegistrationResult> RegisterPiCameraAsync(
+        PiCameraRegistration registration, CancellationToken cancellationToken = default);
+
+    /// <summary>Clip tự động trên backend; null khi nguồn dữ liệu không hỗ trợ (mock, backend v1).</summary>
+    IClipCaptureClient? ClipCapture { get; }
 }
+
+/// <summary>Thông tin người dùng nhập khi thêm thiết bị Pi.</summary>
+public sealed record PiCameraRegistration(string DeviceName, string IpAddress, string NodeId, string CameraId);
+
+/// <summary>Camera vừa đăng ký và lệnh cần chạy trên Pi để bắt đầu truyền hình.</summary>
+public sealed record PiCameraRegistrationResult(SimulatedCamera Camera, string PiCommand);

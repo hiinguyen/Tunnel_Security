@@ -22,7 +22,7 @@ namespace Station.ViewModels
         Processing
     }
 
-    public partial class AlertsViewModel : ObservableObject
+    public partial class AlertsViewModel : ObservableObject, IDisposable
     {
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(IsSidebarSummaryVisible))]
@@ -197,6 +197,7 @@ namespace Station.ViewModels
         // API mode support
         private ApiSensorClient? _apiClient;
         private bool _useApiMode;
+        private bool _isDisposed;
 
         public AlertsViewModel() : this(useApi: false)
         {
@@ -242,6 +243,25 @@ namespace Station.ViewModels
             DataServiceLocator.Current.AlertsUpdated += OnAlertsUpdated;
         }
 
+        /// <summary>
+        /// Called when the hosting window closes (WinUI raises no Unloaded for a closed Window):
+        /// drops the data-service subscription and closes the optional SignalR client.
+        /// </summary>
+        public void Dispose()
+        {
+            if (_isDisposed) return;
+            _isDisposed = true;
+
+            DataServiceLocator.Current.AlertsUpdated -= OnAlertsUpdated;
+
+            var apiClient = _apiClient;
+            if (apiClient != null)
+            {
+                apiClient.SensorUpdated -= OnApiSensorUpdated;
+                _ = apiClient.DisposeAsync().AsTask();
+            }
+        }
+
         private void OnApiSensorUpdated(object? sender, ApiSensorUpdate e)
         {
             // Check thresholds and generate alert if needed
@@ -252,7 +272,7 @@ namespace Station.ViewModels
         // Raise trên UI thread (xem IDataService).
         private void OnAlertsUpdated(object? sender, EventArgs e)
         {
-            ReloadAlerts();
+            if (!_isDisposed) ReloadAlerts();
         }
 
         private void ReloadAlerts()

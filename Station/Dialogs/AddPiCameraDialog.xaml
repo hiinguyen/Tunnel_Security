@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+    x:Class="Station.Dialogs.AddPiCameraDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Thêm camera Raspberry Pi"
+    PrimaryButtonText="Thêm thiết bị"
+    CloseButtonText="Hủy"
+    PrimaryButtonStyle="{StaticResource DkPrimaryButtonStyle}"
+    CloseButtonStyle="{StaticResource DkSecondaryButtonStyle}"
+    DefaultButton="Primary"
+    PrimaryButtonClick="PrimaryButton_Click"
+    Background="{ThemeResource DkSurfaceBrush}"
+    BorderBrush="{ThemeResource DkBorderBrush}"
+    BorderThickness="1"
+    CornerRadius="12"
+    Padding="24">
+
+    <ContentDialog.Resources>
+        <Style x:Key="DlgTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource DkSearchBoxStyle}">
+            <Setter Property="Padding" Value="12,8"/>
+        </Style>
+        <Style x:Key="DlgFieldLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{ThemeResource DkTextSecondaryBrush}"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+        </Style>
+        <Style x:Key="DlgHintStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="{StaticResource FontSizeCompact}"/>
+            <Setter Property="Foreground" Value="{ThemeResource DkTextMutedBrush}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+    </ContentDialog.Resources>
+
+    <ContentDialog.TitleTemplate>
+        <DataTemplate>
+            <StackPanel Spacing="2" Margin="0,0,0,16">
+                <TextBlock Text="{Binding}"
+                           FontSize="{StaticResource FontSizeTitle}" FontWeight="SemiBold"
+                           Foreground="{ThemeResource DkTextPrimaryBrush}"/>
+                <TextBlock Text="Camera gắn trên Pi, truyền hình qua mạng LAN"
+                           FontSize="{StaticResource FontSizeCompact}"
+                           Foreground="{ThemeResource DkTextMutedBrush}"/>
+            </StackPanel>
+        </DataTemplate>
+    </ContentDialog.TitleTemplate>
+
+    <Grid Width="460">
+        <!-- STEP 1: form -->
+        <StackPanel x:Name="FormPanel" Spacing="14">
+            <StackPanel>
+                <TextBlock Text="Tên thiết bị *" Style="{StaticResource DlgFieldLabelStyle}"/>
+                <TextBox x:Name="DeviceNameTextBox"
+                         Text="Raspberry Pi Camera"
+                         MaxLength="80"
+                         Style="{StaticResource DlgTextBoxStyle}"
+                         TextChanged="Input_TextChanged"/>
+            </StackPanel>
+
+            <StackPanel>
+                <TextBlock Text="Địa chỉ IP của Pi *" Style="{StaticResource DlgFieldLabelStyle}"/>
+                <TextBox x:Name="IpAddressTextBox"
+                         PlaceholderText="192.168.1.8"
+                         MaxLength="15"
+                         Style="{StaticResource DlgTextBoxStyle}"
+                         TextChanged="Input_TextChanged"/>
+                <TextBlock Margin="0,6,0,0" Style="{StaticResource DlgHintStyle}"
+                           Text="Pi và máy trạm phải cùng mạng. Xem IP bằng lệnh hostname -I trên Pi."/>
+            </StackPanel>
+
+            <Border Background="{ThemeResource DkBgBrush}"
+                    BorderBrush="{ThemeResource DkBorderSubtleBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="12,10">
+                <Grid ColumnSpacing="32">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="Mã node" Style="{StaticResource DlgHintStyle}"/>
+                        <TextBlock x:Name="NodeIdText"
+                                   FontFamily="Consolas"
+                                   FontSize="{StaticResource FontSizeSmall}"
+                                   Foreground="{ThemeResource DkTextPrimaryBrush}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="2">
+                        <TextBlock Text="Mã camera" Style="{StaticResource DlgHintStyle}"/>
+                        <TextBlock x:Name="CameraIdText"
+                                   FontFamily="Consolas"
+                                   FontSize="{StaticResource FontSizeSmall}"
+                                   Foreground="{ThemeResource DkTextPrimaryBrush}"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <StackPanel x:Name="BusyPanel" Orientation="Horizontal" Spacing="10" Visibility="Collapsed">
+                <ProgressRing IsActive="True" Width="16" Height="16"/>
+                <TextBlock Text="Đang đăng ký thiết bị…" Style="{StaticResource DlgHintStyle}"
+                           VerticalAlignment="Center"/>
+            </StackPanel>
+
+            <InfoBar x:Name="ErrorBar"
+                     Severity="Error"
+                     IsClosable="False"
+                     IsOpen="False"
+                     Title="Không thêm được thiết bị"/>
+        </StackPanel>
+
+        <!-- STEP 2: done, show how to start the Pi -->
+        <StackPanel x:Name="DonePanel" Spacing="14" Visibility="Collapsed">
+            <InfoBar x:Name="DoneBar"
+                     Severity="Success"
+                     IsClosable="False"
+                     IsOpen="True"
+                     Title="Đã thêm thiết bị"/>
+
+            <StackPanel>
+                <TextBlock Text="Chạy lệnh này trên Pi để bắt đầu truyền hình"
+                           Style="{StaticResource DlgFieldLabelStyle}"/>
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="PiCommandTextBox"
+                             IsReadOnly="True"
+                             TextWrapping="Wrap"
+                             FontFamily="Consolas"
+                             FontSize="{StaticResource FontSizeCompact}"
+                             Style="{StaticResource DlgTextBoxStyle}"/>
+                    <Button Grid.Column="1"
+                            VerticalAlignment="Top"
+                            Style="{StaticResource DkSecondaryButtonStyle}"
+                            Click="CopyCommand_Click"
+                            AutomationProperties.Name="Sao chép lệnh">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE8C8;" FontSize="{StaticResource FontSizeSmall}"/>
+                            <TextBlock x:Name="CopyLabel" Text="Sao chép"/>
+                        </StackPanel>
+                    </Button>
+                </Grid>
+            </StackPanel>
+
+            <InfoBar x:Name="HostWarningBar"
+                     Severity="Warning"
+                     IsClosable="False"
+                     IsOpen="False"
+                     Title="Chưa xác định được IP máy trạm"
+                     Message="Không có card mạng nào cùng mạng với Pi. Thay &lt;IP-may-tram&gt; bằng địa chỉ máy chạy BackendV2 mà Pi gọi tới được."/>
+
+            <TextBlock Style="{StaticResource DlgHintStyle}"
+                       Text="Camera đã có trong trang Xem video. Hình hiện lên ngay khi Pi bắt đầu gửi."/>
+        </StackPanel>
+    </Grid>
+</ContentDialog>

@@ -23,8 +23,10 @@ namespace Station.ViewModels
         Edit
     }
 
-    public partial class DevicesViewModel : ObservableObject
+    public partial class DevicesViewModel : ObservableObject, IDisposable
     {
+        // Set when the hosting window closes (WinUI raises no Unloaded for a closed Window).
+        private volatile bool _isDisposed;
         private readonly IDataService _dataService = DataServiceLocator.Current;
         private readonly DispatcherQueue? _dispatcher = DispatcherQueue.GetForCurrentThread();
 
@@ -232,7 +234,9 @@ namespace Station.ViewModels
 
         private void OnNewJoinRequest(object? sender, Station.Services.JoinRequestNotification req)
         {
-            void AddRequest() => UpsertPendingJoin(req);
+            if (_isDisposed) return;
+
+            void AddRequest() { if (!_isDisposed) UpsertPendingJoin(req); }
 
             if (_dispatcher != null && !_dispatcher.HasThreadAccess)
                 _dispatcher.TryEnqueue(AddRequest);
@@ -319,10 +323,23 @@ namespace Station.ViewModels
         internal async Task<bool> RejectJoinAsync(int requestId)
             => await _dataService.RejectJoinRequestAsync(requestId);
 
+        public void Dispose()
+        {
+            if (_isDisposed) return;
+            _isDisposed = true;
+
+            _dataService.SensorTick     -= OnSensorTick;
+            _dataService.TopologyLoaded -= OnTopologyLoaded;
+            _dataService.DeviceStatusChanged -= OnDeviceStatusChanged;
+            _dataService.NewJoinRequest -= OnNewJoinRequest;
+        }
+
         private void OnTopologyLoaded(object? sender, EventArgs e)
         {
+            if (_isDisposed) return;
+
             if (_dispatcher != null && !_dispatcher.HasThreadAccess)
-                _dispatcher.TryEnqueue(ReloadFromDataService);
+                _dispatcher.TryEnqueue(() => { if (!_isDisposed) ReloadFromDataService(); });
             else
                 ReloadFromDataService();
         }
@@ -330,6 +347,7 @@ namespace Station.ViewModels
         // Raise trên UI thread (xem IDataService). Cập nhật tại chỗ để giữ trang và các node đang mở rộng.
         private void OnDeviceStatusChanged(object? sender, EventArgs e)
         {
+            if (_isDisposed) return;
 
             var online = _dataService.Sensors.Select(s => (Id: s.SensorId, s.IsOnline))
                 .Concat(_dataService.Cameras.Select(c => (Id: c.CameraId, c.IsOnline)))
@@ -382,6 +400,8 @@ namespace Station.ViewModels
 
         private void OnSensorTick(object? sender, SensorTickEventArgs e)
         {
+            if (_isDisposed) return;
+
             // Update device value in real-time
             try
             {
@@ -456,6 +476,7 @@ namespace Station.ViewModels
         {
             StatusFilters.Add("Tất cả trạng thái");
             StatusFilters.Add("Hoạt động");
+            StatusFilters.Add(InactiveStatusFilter);
             StatusFilters.Add("Ngoại tuyến");
             StatusFilters.Add("Lỗi");
             StatusFilters.Add("Tắt");
@@ -539,6 +560,12 @@ namespace Station.ViewModels
             _                                          => "\uE957"
         };
 
+        /// <summary>Status filter value matching every device that is not currently running (offline or switched off).</summary>
+        public const string InactiveStatusFilter = "Chưa hoạt động";
+
+        private static bool IsInactive(DeviceStatus status) =>
+            status is DeviceStatus.Offline or DeviceStatus.Disabled;
+
         private void ApplyFilters()
         {
             FilteredDevices.Clear();
@@ -555,6 +582,7 @@ namespace Station.ViewModels
                     {
                         "Hoạt động" => d.Status == DeviceStatus.Online,
                         "Ngoại tuyến" => d.Status == DeviceStatus.Offline,
+                        InactiveStatusFilter => IsInactive(d.Status),
                         "Lỗi" => d.Status == DeviceStatus.Fault,
                         "Tắt" => d.Status == DeviceStatus.Disabled,
                         _ => true
@@ -715,6 +743,7 @@ namespace Station.ViewModels
                 {
                     "Hoạt động"   => node.Status == DeviceStatus.Online,
                     "Ngoại tuyến" => node.Status == DeviceStatus.Offline,
+                    InactiveStatusFilter => IsInactive(node.Status),
                     "Lỗi"         => node.Status == DeviceStatus.Fault,
                     "Tắt"         => node.Status == DeviceStatus.Disabled,
                     _             => true

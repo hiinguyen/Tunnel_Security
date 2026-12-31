@@ -136,6 +136,104 @@
                             </Grid>
                         </StackPanel>
                     </Border>
+
+                    <!-- Auto clips: BackendV2 records a short clip of every registered camera on a schedule -->
+                    <Border Background="{ThemeResource DkSurfaceBrush}" CornerRadius="12" BorderBrush="{ThemeResource DkBorderBrush}" BorderThickness="1" Padding="24">
+                        <StackPanel Spacing="20">
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="Clip tự động từ camera" FontSize="{StaticResource FontSizeNormal}" FontWeight="SemiBold" Foreground="{ThemeResource DkTextPrimaryBrush}"/>
+                                    <TextBlock TextWrapping="Wrap" FontSize="{StaticResource FontSizeSmall}" Foreground="{ThemeResource DkTextMutedBrush}"
+                                               Text="Theo chu kỳ, backend ghi một đoạn clip ngắn cho mọi camera đã đăng ký và lưu trên máy chủ backend."/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1" VerticalAlignment="Center" MinWidth="0"
+                                              OnContent="Đang bật" OffContent="Đang tắt"
+                                              IsOn="{x:Bind ClipViewModel.Enabled, Mode=TwoWay}"
+                                              IsEnabled="{x:Bind ClipViewModel.IsLoaded, Mode=OneWay}"
+                                              AutomationProperties.Name="Bật ghi clip theo lịch"/>
+                            </Grid>
+                            <Rectangle Height="1" Fill="{ThemeResource DkBorderBrush}" Margin="0,-8,0,0"/>
+
+                            <Grid ColumnSpacing="20">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1*"/>
+                                    <ColumnDefinition Width="1*"/>
+                                    <ColumnDefinition Width="1*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="8">
+                                    <TextBlock Text="Chu kỳ ghi (phút)" FontSize="{StaticResource FontSizeSmall}" FontWeight="SemiBold" Foreground="{ThemeResource DkTextSecondaryBrush}"/>
+                                    <NumberBox MinHeight="40" SpinButtonPlacementMode="Inline" SmallChange="1" LargeChange="15"
+                                               Minimum="{x:Bind ClipViewModel.MinIntervalMinutes, Mode=OneWay}"
+                                               Maximum="{x:Bind ClipViewModel.MaxIntervalMinutes, Mode=OneWay}"
+                                               Value="{x:Bind ClipViewModel.IntervalMinutes, Mode=TwoWay}"
+                                               IsEnabled="{x:Bind ClipViewModel.IsLoaded, Mode=OneWay}"
+                                               AutomationProperties.Name="Chu kỳ ghi clip, phút"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="8">
+                                    <TextBlock Text="Độ dài clip (giây)" FontSize="{StaticResource FontSizeSmall}" FontWeight="SemiBold" Foreground="{ThemeResource DkTextSecondaryBrush}"/>
+                                    <NumberBox MinHeight="40" SpinButtonPlacementMode="Inline" SmallChange="1" LargeChange="5"
+                                               Minimum="{x:Bind ClipViewModel.MinClipSeconds, Mode=OneWay}"
+                                               Maximum="{x:Bind ClipViewModel.MaxClipSeconds, Mode=OneWay}"
+                                               Value="{x:Bind ClipViewModel.ClipSeconds, Mode=TwoWay}"
+                                               IsEnabled="{x:Bind ClipViewModel.IsLoaded, Mode=OneWay}"
+                                               AutomationProperties.Name="Độ dài mỗi clip, giây"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Spacing="8">
+                                    <TextBlock Text="Lưu trong (ngày)" FontSize="{StaticResource FontSizeSmall}" FontWeight="SemiBold" Foreground="{ThemeResource DkTextSecondaryBrush}"/>
+                                    <NumberBox MinHeight="40" SpinButtonPlacementMode="Inline" SmallChange="1" LargeChange="7"
+                                               Minimum="{x:Bind ClipViewModel.MinRetentionDays, Mode=OneWay}"
+                                               Maximum="{x:Bind ClipViewModel.MaxRetentionDays, Mode=OneWay}"
+                                               Value="{x:Bind ClipViewModel.RetentionDays, Mode=TwoWay}"
+                                               IsEnabled="{x:Bind ClipViewModel.IsLoaded, Mode=OneWay}"
+                                               AutomationProperties.Name="Số ngày giữ clip"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock Text="{x:Bind ClipViewModel.ValidationMessage, Mode=OneWay}"
+                                       Visibility="{x:Bind ClipViewModel.HasValidationMessage, Mode=OneWay}"
+                                       Foreground="{ThemeResource DkRedBrush}" FontSize="{StaticResource FontSizeSmall}" TextWrapping="Wrap"
+                                       Margin="0,-8,0,0"/>
+
+                            <!-- Schedule and last run -->
+                            <Border Background="{ThemeResource DkInputBgBrush}" BorderBrush="{ThemeResource DkBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="16,12">
+                                <StackPanel Spacing="6">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <ProgressRing IsActive="{x:Bind ClipViewModel.IsRunning, Mode=OneWay}"
+                                                      Visibility="{x:Bind ClipViewModel.IsRunning, Mode=OneWay}"
+                                                      Width="14" Height="14" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{x:Bind ClipViewModel.ScheduleText, Mode=OneWay}"
+                                                   FontSize="{StaticResource FontSizeSmall}" FontWeight="SemiBold"
+                                                   Foreground="{ThemeResource DkTextPrimaryBrush}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{x:Bind ClipViewModel.LastRunText, Mode=OneWay}"
+                                               FontSize="{StaticResource FontSizeSmall}" Foreground="{ThemeResource DkTextSecondaryBrush}" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{x:Bind ClipViewModel.LastRunDetail, Mode=OneWay}"
+                                               Visibility="{x:Bind ClipViewModel.HasLastRunDetail, Mode=OneWay}"
+                                               FontSize="{StaticResource FontSizeSmall}" Foreground="{ThemeResource DkTextMutedBrush}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+
+                            <InfoBar IsOpen="{x:Bind ClipViewModel.IsNoticeOpen, Mode=TwoWay}"
+                                     Severity="{x:Bind ClipViewModel.NoticeSeverity, Mode=OneWay}"
+                                     Title="{x:Bind ClipViewModel.NoticeTitle, Mode=OneWay}"
+                                     Message="{x:Bind ClipViewModel.NoticeMessage, Mode=OneWay}"
+                                     IsClosable="True" CornerRadius="8" Margin="0,-8,0,0"/>
+
+                            <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right">
+                                <Button Style="{StaticResource DkSecondaryButtonStyle}" MinHeight="40"
+                                        Command="{x:Bind ClipViewModel.RunNowCommand}"
+                                        Content="Ghi thử ngay"
+                                        ToolTipService.ToolTip="Ghi ngay một clip cho mọi camera, không ảnh hưởng lịch"/>
+                                <Button Style="{StaticResource DkPrimaryButtonStyle}" MinHeight="40"
+                                        Command="{x:Bind ClipViewModel.SaveCommand}"
+                                        Content="Lưu cấu hình clip"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
 
                 <!-- RIGHT: connection, guidance, save -->

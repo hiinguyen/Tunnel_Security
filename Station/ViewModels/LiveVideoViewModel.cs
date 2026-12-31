@@ -1,26 +1,35 @@
 ﻿using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Threading.Tasks;
 using System.Timers;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI;
 using Station.Models;
 using Station.Services;
+using Station.Services.Recording;
 
 namespace Station.ViewModels
 {
-    public partial class LiveVideoViewModel : ObservableObject
+    public partial class LiveVideoViewModel : ObservableObject, IDisposable
     {
+        // Set when the hosting window closes. WinUI does not raise Unloaded for a closed Window,
+        // so the page calls Dispose() explicitly; every deferred callback checks this flag.
+        private volatile bool _isDisposed;
         private readonly DispatcherQueue _dispatcherQueue;
         private readonly Timer _blinkTimer;
         private bool _blinkState = true;
         private readonly IDataService _mockData = DataServiceLocator.Current;
+        private readonly RecordingService _recordings = RecordingService.Instance;
+        private readonly DispatcherQueueTimer _recordingClock;
 
         // Current layout
         [ObservableProperty]
@@ -91,14 +100,45 @@ namespace Station.ViewModels
             _mockData.TopologyLoaded += OnTopologyLoaded;
             _mockData.DeviceStatusChanged += OnDeviceStatusChanged;
             _mockData.Start();
+
+            // Phiên ghi sống ở RecordingService (không gắn với trang): chỉ theo dõi để hiện trạng thái.
+            _recordingClock = _dispatcherQueue.CreateTimer();
+            _recordingClock.Interval = TimeSpan.FromSeconds(1);
+            _recordingClock.Tick += (_, _) => RefreshRecordingBadges();
+            _recordings.StatusChanged += OnRecordingStatusChanged;
+            RefreshRecordingBadges();
+        }
+
+        public void Dispose()
+        {
+            if (_isDisposed) return;
+            _isDisposed = true;
+
+            _blinkTimer.Stop();
+            _blinkTimer.Elapsed -= OnBlinkTick;
+            _blinkTimer.Dispose();
+
+            AlertNotificationService.Instance.PendingChanged -= OnPendingAlertsChanged;
+            _mockData.TopologyLoaded -= OnTopologyLoaded;
+            _mockData.DeviceStatusChanged -= OnDeviceStatusChanged;
+
+            _recordingClock.Stop();
+            _recordings.StatusChanged -= OnRecordingStatusChanged;
         }
 
         private void OnTopologyLoaded(object? sender, EventArgs e)
         {
             _dispatcherQueue.TryEnqueue(() =>
             {
+                if (_isDisposed) return;
+                var known = CameraStreams.Select(c => c.CameraId).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 LoadCameraStreams();
                 ChangeLayout((int)CurrentLayout);
+                // Camera mới (vd thiết bị Pi vừa thêm) tự vào ô trống thay vì phải kéo thả. Tải lại topology mà không có
+                // camera mới thì giữ nguyên các ô người trực đã bỏ trống.
+                if (CameraStreams.Any(c => !known.Contains(c.CameraId))) AutoFillEmptySlots();
+                RefreshHasEmptySlots();
+                UpdateActiveCameras();
             });
         }
 
@@ -106,6 +146,7 @@ namespace Station.ViewModels
         {
             _dispatcherQueue.TryEnqueue(() =>
             {
+                if (_isDisposed) return;
                 foreach (var stream in CameraStreams)
                 {
                     var camera = _mockData.Cameras.FirstOrDefault(c => c.CameraId == stream.CameraId);
@@ -120,7 +161,7 @@ namespace Station.ViewModels
         {
             _dispatcherQueue.TryEnqueue(() =>
             {
-                SyncCameraAlerts();
+                if (!_isDisposed) SyncCameraAlerts();
             });
         }
 
@@ -148,7 +189,7 @@ namespace Station.ViewModels
         {
             _dispatcherQueue.TryEnqueue(() =>
             {
-                if (!HasActiveAlerts) return;
+                if (_isDisposed || !HasActiveAlerts) return;
                 _blinkState = !_blinkState;
                 AlertBannerHighlight = _blinkState;
                 foreach (var cam in CameraStreams.Where(c => c.HasAlert))
@@ -164,8 +205,9 @@ namespace Station.ViewModels
 
         private void LoadCameraStreams()
         {
-            // A topology reload keeps the existing view model of every camera that is still there, so its
-            // alert state survives and its video control does not reconnect.
+            // A topology reload (e.g. after registering a Pi camera) keeps the existing view model of
+            // every camera that is still there, so its alert state survives and its video control
+            // does not reconnect; only added/removed cameras change.
             var existing = CameraStreams.ToDictionary(c => c.CameraId, StringComparer.OrdinalIgnoreCase);
             CameraStreams.Clear();
 
@@ -174,30 +216,32 @@ namespace Station.ViewModels
             foreach (var simCam in _mockData.Cameras)
             {
                 int idx = ++camIdx;
+                var name = string.IsNullOrWhiteSpace(simCam.CameraName) ? simCam.NodeName : simCam.CameraName;
+                var streamUrl = simCam.StreamUrl ?? $"{apiBaseUrl}/api/cameras/{simCam.CameraId}/stream";
+
                 if (existing.TryGetValue(simCam.CameraId, out var kept))
                 {
-                    kept.CameraName = string.IsNullOrWhiteSpace(simCam.CameraName) ? simCam.NodeName : simCam.CameraName;
-                    kept.StreamUrl = simCam.StreamUrl ?? $"{apiBaseUrl}/api/cameras/{simCam.CameraId}/stream";
+                    kept.CameraName = name;
+                    kept.StreamUrl = streamUrl;
                     kept.IsOnline = simCam.IsOnline;
                     CameraStreams.Add(kept);
                     continue;
                 }
 
-                CameraStreams.Add(new CameraStreamViewModel
+                var camera = new CameraStreamViewModel
                 {
                     CameraId = simCam.CameraId,
-                    CameraName = string.IsNullOrWhiteSpace(simCam.CameraName)
-                        ? simCam.NodeName
-                        : simCam.CameraName,
-                    StreamUrl = simCam.StreamUrl ?? $"{apiBaseUrl}/api/cameras/{simCam.CameraId}/stream",
+                    CameraName = name,
+                    StreamUrl = streamUrl,
                     Resolution = "320×240",
                     IrStatus = "ON",
                     HdrStatus = "AUTO",
                     IsOnline = simCam.IsOnline,
-                    IsRecording = simCam.IsOnline && idx <= 10,
                     Fps = 30,
                     Bitrate = 2.5
-                });
+                };
+                camera.ApplyRecordingStatus(_recordings.GetStatus(camera.CameraId));
+                CameraStreams.Add(camera);
             }
 
             TotalCameras = CameraStreams.Count;
@@ -281,7 +325,8 @@ namespace Station.ViewModels
                     Row = i / GridColumns,
                     Column = i % GridColumns
                 };
-                // Map by CameraId: a topology reload may have dropped or replaced the camera.
+                // Map by CameraId: LoadCameraStreams() replaces every CameraStreamViewModel on a
+                // topology reload, so the old instance would otherwise linger in the slot.
                 if (i < previousAssignments.Count && previousAssignments[i] is { } previous)
                     slot.AssignedCamera = CameraStreams.FirstOrDefault(c => c.CameraId == previous.CameraId);
                 Slots.Add(slot);
@@ -507,12 +552,128 @@ namespace Station.ViewModels
             System.Diagnostics.Debug.WriteLine($"Snapshot taken for {camera.CameraName}");
         }
 
+        // ── Ghi hình ────────────────────────────────────────────────────────
+
+        [ObservableProperty]
+        private bool _isRecordingNoticeOpen;
+
+        [ObservableProperty]
+        private string _recordingNoticeTitle = string.Empty;
+
+        [ObservableProperty]
+        private string _recordingNoticeMessage = string.Empty;
+
+        [ObservableProperty]
+        private InfoBarSeverity _recordingNoticeSeverity = InfoBarSeverity.Informational;
+
+        [ObservableProperty]
+        private bool _canOpenRecordingFolder;
+
+        private string? _lastRecordingFile;
+
         [RelayCommand]
-        private void ToggleRecording(CameraStreamViewModel? camera)
+        private async Task ToggleRecording(CameraStreamViewModel? camera)
         {
             if (camera == null) return;
-            camera.IsRecording = !camera.IsRecording;
+
+            if (_recordings.IsRecording(camera.CameraId))
+            {
+                var final = await _recordings.StopAsync(camera.CameraId);
+                if (final != null) ShowRecordingResult(final);
+                return;
+            }
+
+            try
+            {
+                camera.ApplyRecordingStatus(_recordings.Start(camera.CameraId, camera.CameraName, camera.StreamUrl));
+                IsRecordingNoticeOpen = false;
+                _recordingClock.Start();
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+            {
+                CrashLog.Write("LiveVideo.StartRecording", ex);
+                ShowRecordingNotice(InfoBarSeverity.Error, $"Không ghi hình được {camera.CameraName}", ex.Message, null);
+            }
         }
+
+        [RelayCommand]
+        private void OpenRecordingFolder()
+        {
+            try
+            {
+                var args = _lastRecordingFile != null && File.Exists(_lastRecordingFile)
+                    ? $"/select,\"{_lastRecordingFile}\""
+                    : $"\"{RecordingPaths.RootFolder}\"";
+                Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write("LiveVideo.OpenRecordingFolder", ex);
+            }
+        }
+
+        private void OnRecordingStatusChanged(object? sender, RecordingStatus status)
+        {
+            _dispatcherQueue.TryEnqueue(() =>
+            {
+                if (_isDisposed) return;
+                CameraStreams.FirstOrDefault(c => string.Equals(c.CameraId, status.CameraId, StringComparison.OrdinalIgnoreCase))
+                    ?.ApplyRecordingStatus(status.IsActive ? status : null);
+                // Dừng bằng nút thì ToggleRecording đã báo; ở đây chỉ báo phiên tự dừng vì lỗi.
+                if (status.State == RecordingState.Failed) ShowRecordingResult(status);
+                RefreshRecordingBadges();
+            });
+        }
+
+        private void RefreshRecordingBadges()
+        {
+            var anyActive = false;
+            foreach (var camera in CameraStreams)
+            {
+                var status = _recordings.GetStatus(camera.CameraId);
+                camera.ApplyRecordingStatus(status);
+                anyActive |= status != null;
+            }
+            if (anyActive) _recordingClock.Start();
+            else _recordingClock.Stop();
+        }
+
+        private void ShowRecordingResult(RecordingStatus final)
+        {
+            if (final.State == RecordingState.Failed)
+            {
+                ShowRecordingNotice(InfoBarSeverity.Error, $"Ghi hình {final.CameraName} đã dừng do lỗi",
+                    final.Error ?? "Lỗi không xác định.", final.Files.LastOrDefault());
+                return;
+            }
+            if (final.Files.Count == 0)
+            {
+                ShowRecordingNotice(InfoBarSeverity.Warning, $"Chưa lưu video nào của {final.CameraName}",
+                    "Camera chưa gửi khung hình nào trong lúc ghi.", null);
+                return;
+            }
+
+            var duration = TimeSpan.FromSeconds(final.FramesWritten / (double)RecordingService.RecordingFps);
+            var where = final.Files.Count == 1
+                ? Path.GetFileName(final.Files[0])
+                : $"{final.Files.Count} file trong {Path.GetDirectoryName(final.Files[0])}";
+            ShowRecordingNotice(InfoBarSeverity.Success, $"Đã lưu video {final.CameraName}",
+                $"{CameraStreamViewModel.FormatDuration(duration)} - {FormatSize(final.BytesWritten)} - {where}",
+                final.Files[^1]);
+        }
+
+        private void ShowRecordingNotice(InfoBarSeverity severity, string title, string message, string? file)
+        {
+            _lastRecordingFile = file;
+            RecordingNoticeSeverity = severity;
+            RecordingNoticeTitle = title;
+            RecordingNoticeMessage = message;
+            CanOpenRecordingFolder = file != null;
+            IsRecordingNoticeOpen = true;
+        }
+
+        private static string FormatSize(long bytes) =>
+            bytes >= 1024L * 1024 * 1024 ? $"{bytes / (1024.0 * 1024 * 1024):F2} GB" : $"{bytes / (1024.0 * 1024):F1} MB";
 
         [RelayCommand]
         private void ToggleStream(CameraStreamViewModel? camera)
@@ -589,9 +750,9 @@ namespace Station.ViewModels
             OnPropertyChanged(nameof(StreamToggleColor));
         }
 
-        public string StreamToggleIcon => _isStreamEnabled ? "" : "";
-        public string StreamToggleTooltip => _isStreamEnabled ? "Tạm dừng nhận stream" : "Bật nhận stream";
-        public SolidColorBrush StreamToggleColor => _isStreamEnabled
+        public string StreamToggleIcon => IsStreamEnabled ? "" : "";
+        public string StreamToggleTooltip => IsStreamEnabled ? "Tạm dừng nhận stream" : "Bật nhận stream";
+        public SolidColorBrush StreamToggleColor => IsStreamEnabled
             ? new SolidColorBrush(Colors.Gray)
             : ResolveBrush("LiveVideoPausedIndicatorBrush", Windows.UI.Color.FromArgb(255, 251, 191, 36));
 
@@ -632,16 +793,16 @@ namespace Station.ViewModels
                 ? brush
                 : new SolidColorBrush(fallback);
 
-        public string StatusText => _isOnline ? "Online" : "Offline";
+        public string StatusText => IsOnline ? "Online" : "Offline";
 
         public SolidColorBrush StatusColor => ResolveBrush(
-            _isOnline ? "MonitoringNodeNormalBrush" : "MonitoringNodeOfflineBrush",
-            _isOnline ? Windows.UI.Color.FromArgb(255, 63, 207, 142) : Windows.UI.Color.FromArgb(255, 123, 126, 133));
+            IsOnline ? "MonitoringNodeNormalBrush" : "MonitoringNodeOfflineBrush",
+            IsOnline ? Windows.UI.Color.FromArgb(255, 63, 207, 142) : Windows.UI.Color.FromArgb(255, 123, 126, 133));
 
         // Fill is transparent while offline so the status dot renders as a hollow
         // ring rather than a solid one — a colorblind-safe shape cue alongside the
         // hue, per PRODUCT.md's "not color-alone" accessibility bar.
-        public SolidColorBrush StatusFillBrush => _isOnline
+        public SolidColorBrush StatusFillBrush => IsOnline
             ? StatusColor
             : new SolidColorBrush(Colors.Transparent);
 
@@ -652,20 +813,50 @@ namespace Station.ViewModels
             OnPropertyChanged(nameof(StatusFillBrush));
         }
 
-        public string RecordingIcon  => _isRecording ? "" : "";
+        // ── Ghi hình: trạng thái lấy từ RecordingService qua ApplyRecordingStatus ──
 
-        public SolidColorBrush RecordingColor => _isRecording
-            ? new SolidColorBrush(Colors.Red)
+        [ObservableProperty]
+        private string _recordingBadgeText = "REC";
+
+        partial void OnIsRecordingChanged(bool value)
+        {
+            OnPropertyChanged(nameof(RecordingIcon));
+            OnPropertyChanged(nameof(RecordingColor));
+            OnPropertyChanged(nameof(RecordingTooltip));
+            OnPropertyChanged(nameof(RecordingActionText));
+        }
+
+        public void ApplyRecordingStatus(RecordingStatus? status)
+        {
+            IsRecording = status != null;
+            RecordingBadgeText = status?.State switch
+            {
+                null => "REC",
+                RecordingState.Connecting => "REC - chờ hình",
+                RecordingState.Reconnecting => "REC - mất hình",
+                _ => $"REC {FormatDuration(DateTimeOffset.Now - status.StartedAt)}",
+            };
+        }
+
+        public static string FormatDuration(TimeSpan t) =>
+            t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"mm\:ss");
+
+        public string RecordingIcon => IsRecording ? "" : ""; // Stop : Record
+        public string RecordingTooltip => IsRecording ? "Dừng ghi hình" : "Ghi hình về máy";
+        public string RecordingActionText => IsRecording ? "Dừng ghi" : "Ghi hình";
+
+        public SolidColorBrush RecordingColor => IsRecording
+            ? ResolveBrush("DkRedBrush", Windows.UI.Color.FromArgb(255, 220, 38, 38))
             : new SolidColorBrush(Colors.Gray);
 
-        public string BitrateDisplay => $"{_bitrate:F1} Mbps";
+        public string BitrateDisplay => $"{Bitrate:F1} Mbps";
 
         /// Short filename shown in the footer chip when a local video is loaded.
         public string LocalVideoFileName =>
-            string.IsNullOrEmpty(_localVideoPath) ? string.Empty : Path.GetFileName(_localVideoPath);
+            string.IsNullOrEmpty(LocalVideoPath) ? string.Empty : Path.GetFileName(LocalVideoPath);
 
         /// True when a local video file is loaded — used to toggle the footer chip visibility.
-        public bool HasLocalVideo => !string.IsNullOrEmpty(_localVideoPath);
+        public bool HasLocalVideo => !string.IsNullOrEmpty(LocalVideoPath);
 
         partial void OnLocalVideoPathChanged(string? value)
         {
@@ -673,7 +864,7 @@ namespace Station.ViewModels
             OnPropertyChanged(nameof(HasLocalVideo));
         }
 
-        public string AlertSeverityText => _alertSeverityLevel switch
+        public string AlertSeverityText => AlertSeverityLevel switch
         {
             AlertSeverity.Critical => "KHẨN CẤP",
             AlertSeverity.High     => "NGUY HIỂM",
@@ -685,7 +876,7 @@ namespace Station.ViewModels
         // severity-graded surface in the app uses) instead of duplicating raw ARGB here —
         // keeps this card's border/dot/icon in lockstep with the app-wide severity grammar,
         // including its Dark-theme hue adjustments.
-        public SolidColorBrush AlertSeverityBrush => _alertSeverityLevel switch
+        public SolidColorBrush AlertSeverityBrush => AlertSeverityLevel switch
         {
             AlertSeverity.Critical => ResolveBrush("SeverityCriticalBrush", Windows.UI.Color.FromArgb(255, 239, 68, 68)),
             AlertSeverity.High     => ResolveBrush("SeverityHighBrush",     Windows.UI.Color.FromArgb(255, 249, 115, 22)),
@@ -697,7 +888,7 @@ namespace Station.ViewModels
         // card's pulsing border where Opacity is animated independently of the hue.
         public Windows.UI.Color AlertSeverityColor => AlertSeverityBrush.Color;
 
-        public string AlertTimeDisplay => _alertTime.ToString("HH:mm:ss dd/MM/yyyy");
+        public string AlertTimeDisplay => AlertTime.ToString("HH:mm:ss dd/MM/yyyy");
 
         /// <summary>Cảnh báo đang làm khung hình này nháy.</summary>
         public Alert? PendingAlert { get; private set; }
@@ -779,13 +970,13 @@ namespace Station.ViewModels
         [ObservableProperty]
         private bool _isResizePreviewDimmed;
 
-        public bool IsEmpty => _assignedCamera == null;
+        public bool IsEmpty => AssignedCamera == null;
 
-        public string SlotLabel => $"Trống (Kênh {_channelIndex:00})";
+        public string SlotLabel => $"Trống (Kênh {ChannelIndex:00})";
 
-        public double DragHighlightOpacity => _isDragHighlighted ? 0.4 : 0;
+        public double DragHighlightOpacity => IsDragHighlighted ? 0.4 : 0;
 
-        public double ResizePreviewOpacity => _isResizePreviewDimmed ? 0.35 : 1.0;
+        public double ResizePreviewOpacity => IsResizePreviewDimmed ? 0.35 : 1.0;
 
         partial void OnAssignedCameraChanged(CameraStreamViewModel? value)
         {

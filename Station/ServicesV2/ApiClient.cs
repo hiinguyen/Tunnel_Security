@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -142,6 +143,25 @@ namespace Station.ServicesV2
             return await send(cancellationToken);
         }
 
+        public async Task CreateNodeAsync(NodeCreateRequest node, CancellationToken cancellationToken = default)
+        {
+            using var response = await SendAuthorizedAsync(ct => _http.PostAsJsonAsync("/api/Node", node, ct), cancellationToken);
+            await EnsureSuccessAsync(response, "tạo node");
+        }
+
+        public async Task CreateCameraAsync(CameraCreateRequest camera, CancellationToken cancellationToken = default)
+        {
+            using var response = await SendAuthorizedAsync(ct => _http.PostAsJsonAsync("/api/Camera", camera, ct), cancellationToken);
+            await EnsureSuccessAsync(response, "tạo camera");
+        }
+
+        public async Task DeleteNodeAsync(string nodeId, CancellationToken cancellationToken = default)
+        {
+            using var response = await SendAuthorizedAsync(
+                ct => _http.DeleteAsync($"/api/Node/{Uri.EscapeDataString(nodeId)}", ct), cancellationToken);
+            await EnsureSuccessAsync(response, "xoá node");
+        }
+
         private static async Task EnsureSuccessAsync(HttpResponseMessage response, string action)
         {
             if (response.IsSuccessStatusCode) return;
@@ -154,6 +174,30 @@ namespace Station.ServicesV2
         private static string Truncate(string value, int max) =>
             value.Length <= max ? value : value[..max] + "…";
     }
+
+    /// <summary>Thân POST /api/Node - tên field khớp BackendV2.Models.Node.</summary>
+    public sealed record NodeCreateRequest(
+        string Id,
+        string Code,
+        string Name,
+        string Description,
+        string? IpAddress,
+        string? CameraId,
+        int Status);
+
+    /// <summary>Thân POST /api/Camera - tên field khớp BackendV2.Models.Camera.
+    /// Protocol: 0=RTSP, 1=HTTP, 2=WebSocket. Status: thứ tự enum CameraStatus.</summary>
+    public sealed record CameraCreateRequest(
+        string Id,
+        string Name,
+        string Description,
+        string NodeId,
+        string StreamUrl,
+        int Protocol,
+        int Status,
+        string? Resolution,
+        int? Fps,
+        string? Codec);
 
     /// <summary>
     /// Khớp field-for-field với BackendV2.Models.Node. Status là int vì BackendV2 không
@@ -216,6 +260,8 @@ namespace Station.ServicesV2
         public string Id { get; set; } = string.Empty;
         public string NodeId { get; set; } = string.Empty;
         public string DeviceId { get; set; } = string.Empty;
+        // BackendV2.Models.Camera gọi field này là "name".
+        [JsonPropertyName("name")]
         public string CameraName { get; set; } = string.Empty;
         public string StreamUrl { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;

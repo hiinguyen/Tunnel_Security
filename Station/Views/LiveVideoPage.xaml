@@ -353,6 +353,18 @@
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
 
+                <!-- Kết quả ghi hình: file đã lưu ở đâu, hoặc vì sao không ghi được -->
+                <InfoBar Grid.Row="0" Margin="0,0,12,12"
+                         IsOpen="{x:Bind ViewModel.IsRecordingNoticeOpen, Mode=TwoWay}"
+                         Severity="{x:Bind ViewModel.RecordingNoticeSeverity, Mode=OneWay}"
+                         Title="{x:Bind ViewModel.RecordingNoticeTitle, Mode=OneWay}"
+                         Message="{x:Bind ViewModel.RecordingNoticeMessage, Mode=OneWay}">
+                    <InfoBar.ActionButton>
+                        <Button Content="Mở thư mục"
+                                Command="{x:Bind ViewModel.OpenRecordingFolderCommand}"
+                                Visibility="{x:Bind ViewModel.CanOpenRecordingFolder, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                    </InfoBar.ActionButton>
+                </InfoBar>
 
                 <!-- ─── Camera Grid (collapsed while fullscreen overlay is active) ───
                      Plain Grid panel (not ItemsWrapGrid) so slots can span 2 rows/columns:
@@ -473,7 +485,8 @@
                                                                 Visibility="{Binding IsRecording, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                                                             <StackPanel Orientation="Horizontal" Spacing="3">
                                                                 <Ellipse Width="7" Height="7" Fill="{ThemeResource DkRedBrush}" VerticalAlignment="Center"/>
-                                                                <TextBlock Text="REC" FontSize="{StaticResource FontSizeCaption}" FontWeight="Bold" Foreground="White"/>
+                                                                <TextBlock Text="{Binding RecordingBadgeText, Mode=OneWay}" FontSize="{StaticResource FontSizeCaption}" FontWeight="Bold" Foreground="White"
+                                                                           Typography.NumeralAlignment="Tabular"/>
                                                             </StackPanel>
                                                         </Border>
                                                     </StackPanel>
@@ -561,9 +574,12 @@
                                                                 ToolTipService.ToolTip="Chọn video cục bộ">
                                                             <FontIcon Glyph="&#xE8A5;" FontSize="{StaticResource FontSizeSmall}"/>
                                                         </Button>
+                                                        <!-- Ghi hình về máy: bấm để bắt đầu, bấm lại để dừng và lưu file -->
                                                         <Button Style="{StaticResource DkIconButtonStyle}" Width="26" Height="26" Padding="4"
                                                                 Command="{Binding ElementName=PageRoot, Path=ViewModel.ToggleRecordingCommand}"
-                                                                CommandParameter="{Binding}" ToolTipService.ToolTip="Ghi hình">
+                                                                CommandParameter="{Binding}"
+                                                                ToolTipService.ToolTip="{Binding RecordingTooltip, Mode=OneWay}"
+                                                                AutomationProperties.Name="{Binding RecordingTooltip, Mode=OneWay}">
                                                             <FontIcon Glyph="{Binding RecordingIcon, Mode=OneWay}"
                                                                       Foreground="{Binding RecordingColor, Mode=OneWay}" FontSize="{StaticResource FontSizeSmall}"/>
                                                         </Button>
@@ -642,6 +658,15 @@
                                                         <Border Background="{ThemeResource LiveAlertBadgeBgBrush}" BorderBrush="{ThemeResource LiveAlertAccentBrush}" BorderThickness="1"
                                                                 CornerRadius="4" Padding="5,2">
                                                             <TextBlock Text="ALERT" FontSize="{StaticResource FontSizeCaption}" FontWeight="Bold" Foreground="{ThemeResource LiveAlertTextBrush}"/>
+                                                        </Border>
+                                                        <!-- Ghi hình vẫn chạy khi thẻ chuyển sang dạng cảnh báo -->
+                                                        <Border Background="{ThemeResource LiveAlertBadgeStrongOverlayBrush}" CornerRadius="4" Padding="5,2"
+                                                                Visibility="{Binding IsRecording, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                            <StackPanel Orientation="Horizontal" Spacing="3">
+                                                                <Ellipse Width="7" Height="7" Fill="{ThemeResource DkRedBrush}" VerticalAlignment="Center"/>
+                                                                <TextBlock Text="{Binding RecordingBadgeText, Mode=OneWay}" FontSize="{StaticResource FontSizeCaption}" FontWeight="Bold" Foreground="White"
+                                                                           Typography.NumeralAlignment="Tabular"/>
+                                                            </StackPanel>
                                                         </Border>
                                                     </StackPanel>
 
@@ -761,6 +786,16 @@
                                        FontSize="{StaticResource FontSizeNormal}" FontWeight="SemiBold" Foreground="White"/>
                             <TextBlock Text="{x:Bind ViewModel.FocusedCamera.CameraId, Mode=OneWay}"
                                        FontSize="{StaticResource FontSizeCompact}" Foreground="{ThemeResource FullscreenCameraIdTextBrush}" VerticalAlignment="Center"/>
+                            <Border Background="{ThemeResource LiveAlertBadgeStrongOverlayBrush}" CornerRadius="4" Padding="6,2"
+                                    VerticalAlignment="Center"
+                                    Visibility="{x:Bind ViewModel.FocusedCamera.IsRecording, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <Ellipse Width="8" Height="8" Fill="{ThemeResource DkRedBrush}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{x:Bind ViewModel.FocusedCamera.RecordingBadgeText, Mode=OneWay}"
+                                               FontSize="{StaticResource FontSizeXSmall}" FontWeight="Bold" Foreground="White"
+                                               Typography.NumeralAlignment="Tabular"/>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Border>
 
@@ -807,15 +842,33 @@
                                 </TextBlock>
                             </StackPanel>
 
-                            <!-- Exit fullscreen - paired with the ⛶ expand button on each card -->
-                            <Button Grid.Column="2"
-                                    Command="{x:Bind ViewModel.ExitFocusCommand}"
-                                    Style="{StaticResource DkIconButtonStyle}"
-                                    Width="36" Height="36"
-                                    AutomationProperties.Name="Thu nhỏ"
-                                    ToolTipService.ToolTip="Thu nhỏ">
-                                <FontIcon Glyph="&#xE73F;" FontSize="{StaticResource FontSizeBody}" Foreground="White"/>
-                            </Button>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <!-- Ghi hình về máy, cùng lệnh với nút trên thẻ camera -->
+                                <Button Command="{x:Bind ViewModel.ToggleRecordingCommand}"
+                                        CommandParameter="{x:Bind ViewModel.FocusedCamera, Mode=OneWay}"
+                                        Background="{ThemeResource FullscreenButtonBgBrush}" BorderThickness="0"
+                                        CornerRadius="8" Height="36" Padding="12,0"
+                                        UseSystemFocusVisuals="True"
+                                        ToolTipService.ToolTip="{x:Bind ViewModel.FocusedCamera.RecordingTooltip, Mode=OneWay}"
+                                        AutomationProperties.Name="{x:Bind ViewModel.FocusedCamera.RecordingTooltip, Mode=OneWay}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="{x:Bind ViewModel.FocusedCamera.RecordingIcon, Mode=OneWay}"
+                                                  Foreground="{x:Bind ViewModel.FocusedCamera.RecordingColor, Mode=OneWay}"
+                                                  FontSize="{StaticResource FontSizeSmall}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{x:Bind ViewModel.FocusedCamera.RecordingActionText, Mode=OneWay}"
+                                                   FontSize="{StaticResource FontSizeCompact}" Foreground="White" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <!-- Exit fullscreen - paired with the ⛶ expand button on each card -->
+                                <Button Command="{x:Bind ViewModel.ExitFocusCommand}"
+                                        Style="{StaticResource DkIconButtonStyle}"
+                                        Width="36" Height="36"
+                                        AutomationProperties.Name="Thu nhỏ"
+                                        ToolTipService.ToolTip="Thu nhỏ">
+                                    <FontIcon Glyph="&#xE73F;" FontSize="{StaticResource FontSizeBody}" Foreground="White"/>
+                                </Button>
+                            </StackPanel>
                         </Grid>
                     </Border>
                 </Grid>

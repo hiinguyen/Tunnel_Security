@@ -34,8 +34,10 @@ namespace Station.Views
         }
     }
 
-    public sealed partial class LiveVideoPage : Page
+    public sealed partial class LiveVideoPage : Page, IDisposable
     {
+        private bool _isDisposed;
+
         public LiveVideoViewModel ViewModel { get; }
 
         /// <summary>x:Bind helper: shows an empty state when the count is zero.</summary>
@@ -50,6 +52,23 @@ namespace Station.Views
 
             ViewModel.AlertDialogRequested += OnAlertDialogRequested;
             ViewModel.SlotsRebuilt += OnSlotsRebuilt;
+        }
+
+        /// <summary>
+        /// Called by <c>MainWindow</c> when the hosting window closes. WinUI does not raise
+        /// <c>Unloaded</c> for a closed Window, so without this the view model keeps its timer and
+        /// data-service subscriptions alive and keeps touching this page's dead visual tree.
+        /// </summary>
+        public void Dispose()
+        {
+            if (_isDisposed) return;
+            _isDisposed = true;
+
+            ViewModel.AlertDialogRequested -= OnAlertDialogRequested;
+            ViewModel.SlotsRebuilt -= OnSlotsRebuilt;
+            foreach (var slot in ViewModel.Slots)
+                slot.PropertyChanged -= Slot_PropertyChanged;
+            ViewModel.Dispose();
         }
 
         private async void OnAlertDialogRequested(CameraStreamViewModel camera)
@@ -194,18 +213,24 @@ namespace Station.Views
 
         private void OnSlotsRebuilt()
         {
+            if (_isDisposed) return;
             SubscribeToSlots();
             DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, RebuildCameraGrid);
         }
 
         private void SubscribeToSlots()
         {
+            // -= first: this runs on Loaded and again on every rebuild, and slots can survive a rebuild.
             foreach (var slot in ViewModel.Slots)
+            {
+                slot.PropertyChanged -= Slot_PropertyChanged;
                 slot.PropertyChanged += Slot_PropertyChanged;
+            }
         }
 
         private void Slot_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
+            if (_isDisposed) return;
             if (sender is not CameraSlotViewModel slot) return;
             if (e.PropertyName is nameof(CameraSlotViewModel.RowSpan)
                 or nameof(CameraSlotViewModel.ColumnSpan)
@@ -217,6 +242,7 @@ namespace Station.Views
 
         private void RebuildCameraGrid()
         {
+            if (_isDisposed) return;
             var panel = CameraGridPanel;
             if (panel == null) return;
 

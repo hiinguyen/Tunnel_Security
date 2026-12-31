@@ -424,6 +424,15 @@ public class RealDataService : IDataService, IAsyncDisposable
     public Task<IReadOnlyList<JoinRequestNotification>> GetPendingJoinRequestsAsync()
         => _signalRClient.GetPendingJoinRequestsAsync();
 
+    // Backend v1 không còn được DataServiceLocator dùng; thiết bị Pi chỉ đăng ký qua BackendV2.
+    public Task<PiCameraRegistrationResult> RegisterPiCameraAsync(
+        PiCameraRegistration registration, System.Threading.CancellationToken cancellationToken = default)
+        => Task.FromException<PiCameraRegistrationResult>(
+            new NotSupportedException("Backend v1 không hỗ trợ đăng ký thiết bị Pi - dùng DATA_SOURCE=api (BackendV2)."));
+
+    // Clip tự động chỉ có trên BackendV2.
+    public IClipCaptureClient? ClipCapture => null;
+
     private void OnSensorUpdated(object? sender, ApiSensorUpdate update)
     {
         if (!_sensorMap.TryGetValue(update.Id, out var sensor))

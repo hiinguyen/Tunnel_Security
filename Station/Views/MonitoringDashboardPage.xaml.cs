@@ -41,22 +41,10 @@ namespace Station.Views
         private string MapboxToken => EnvironmentConfig.MapboxAccessToken;
         private bool _securityMapInitialized = false;
 
-        public ObservableCollection<SystemLogItem> SystemLogs { get; } = new();
 
-        // Camera rotation variables
-        private DispatcherTimer _cameraRotationTimer;
-        private DispatcherTimer _cameraTimeTimer;
-        private int _currentCameraIndex = 0;
 		// Máy phát âm thanh cảnh báo chạy ngầm
 		private readonly MediaPlayer _alarmPlayer = new MediaPlayer();
-		private int _rotationCountdown = 10;
-        private bool _isPaused = false;
-        private string _focusedCamera = null; // Camera to focus when alert detected
-        // Cameras are loaded live from MockDataService
-        private readonly MockDataService _mockForCameras = MockDataService.Instance;
 
-        // Alert filter variables
-        private enum AlertFilterPeriod { Day, Week, Month }
 
         // Alert notification badge
 		private bool _alertDialogOpen = false;
@@ -80,14 +68,12 @@ namespace Station.Views
             UpdateThemeIcons(_themeService.CurrentTheme);
 
             // Subscribe to alert events for flash + badge
-            AlertNotificationService.Instance.AlertRaised += OnAlertRaisedForUI;
-            AlertNotificationService.Instance.PendingChanged += OnPendingAlertsChanged;
             var dataService = Station.Services.DataServiceLocator.Current;
+            AlertNotificationService.Instance.PendingChanged += OnPendingAlertsChanged;
             dataService.DeviceStatusChanged += OnDevicesChanged;
             dataService.TopologyLoaded += OnDevicesChanged;
             Unloaded += (_, _) =>
             {
-                AlertNotificationService.Instance.AlertRaised -= OnAlertRaisedForUI;
                 AlertNotificationService.Instance.PendingChanged -= OnPendingAlertsChanged;
                 dataService.DeviceStatusChanged -= OnDevicesChanged;
                 dataService.TopologyLoaded -= OnDevicesChanged;
@@ -101,13 +87,56 @@ namespace Station.Views
             // Initialize WebView2 + Mapbox HTML
             InitializeSecurityMap();
 
-            // Initialize system logs
-            InitializeSystemLogs();
 
-            // Initialize camera rotation
-            InitializeCameraRotation();
+
+            WireNodeDetailPanel();
 
             ApplyCurrentUserSession();
+        }
+
+        // ==== Selected-node panel (sensors + camera of the node clicked on the map) ====
+
+        private void WireNodeDetailPanel()
+        {
+            NodeDetail.CloseRequested += (_, _) => CloseNodePanel();
+            NodeDetail.PlaybackRequested += (_, cameraId) => HandleViewCamera(cameraId, NodeDetail.ViewModel.SelectedNodeId);
+            NodeDetail.ManageRequested += (_, nodeId) => HandleManageDevice(nodeId);
+            Unloaded += (_, _) => NodeDetail.Dispose();
+        }
+
+        private void OnMapNodeSelected(SecurityMapMessage data)
+        {
+            if (string.IsNullOrEmpty(data.NodeId))
+                return;
+
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                NodeDetail.ShowNode(new MapNodeSelection(
+                    data.NodeId!, data.NodeName, data.NodeCode, data.LineName, data.IsHub, data.Status));
+                NodeDetail.Visibility = Visibility.Visible;
+            });
+        }
+
+        private void CloseNodePanel()
+        {
+            NodeDetail.ClearNode();
+            NodeDetail.Visibility = Visibility.Collapsed;
+
+            if (_securityMapInitialized && SecurityMapWebView?.CoreWebView2 != null)
+            {
+                SecurityMapWebView.CoreWebView2.PostWebMessageAsJson(
+                    JsonSerializer.Serialize(new { type = "clear-selection" }));
+            }
+        }
+
+        private void Escape_Invoked(Microsoft.UI.Xaml.Input.KeyboardAccelerator sender,
+            Microsoft.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs args)
+        {
+            if (NodeDetail.Visibility != Visibility.Visible)
+                return;
+
+            CloseNodePanel();
+            args.Handled = true;
         }
 
         // Function-binding helpers for empty states in MonitoringDashboardPage.xaml.
@@ -221,67 +250,6 @@ namespace Station.Views
             }
         }
 
-        private void InitializeSystemLogs()
-        {
-            // Note: SystemLogsItems removed from XAML, keeping logs in memory
-            // SystemLogsItems.ItemsSource = SystemLogs;
-
-            // Add mock data
-            AddSystemLog("✅", "Hệ thống khởi động thành công", "SYSTEM", "INFO", DateTime.Now.AddMinutes(-5));
-            AddSystemLog("🔌", "RELAY_A kết nối thành công", "RELAY_A", "SUCCESS", DateTime.Now.AddMinutes(-4));
-            AddSystemLog("🔌", "RELAY_B kết nối thành công", "RELAY_B", "SUCCESS", DateTime.Now.AddMinutes(-4));
-            AddSystemLog("🔌", "RELAY_C kết nối thành công", "RELAY_C", "SUCCESS", DateTime.Now.AddMinutes(-3));
-            AddSystemLog("📡", "S01: Radar đang hoạt động", "SENSOR", "INFO", DateTime.Now.AddMinutes(-2));
-            AddSystemLog("🌡️", "S04: Nhiệt độ: 28.5°C", "SENSOR", "INFO", DateTime.Now.AddMinutes(-1));
-            AddSystemLog("💧", "S05: Độ ẩm: 65%", "SENSOR", "INFO", DateTime.Now.AddSeconds(-30));
-            AddSystemLog("⚠️", "S12: Phát hiện chuyển động", "ALERT", "WARNING", DateTime.Now.AddSeconds(-10));
-
-            // Auto update logs every 10 seconds
-            StartLogUpdateTimer();
-        }
-
-        private void AddSystemLog(string icon, string message, string source, string level, DateTime time)
-        {
-            var log = new SystemLogItem
-            {
-                Icon = icon,
-                Message = message,
-                Source = source,
-                Level = level,
-                Time = time.ToString("HH:mm:ss"),
-                Timestamp = time
-            };
-
-            SystemLogs.Insert(0, log);
-
-            // Keep only last 20 logs
-            while (SystemLogs.Count > 20)
-            {
-                SystemLogs.RemoveAt(SystemLogs.Count - 1);
-            }
-        }
-
-        private async void StartLogUpdateTimer()
-        {
-            while (true)
-            {
-                await System.Threading.Tasks.Task.Delay(10000); // 10 seconds
-
-                var random = new Random();
-                var logTypes = new[]
-                {
-                    ("📡", "Dữ liệu cảm biến cập nhật", "SENSOR", "INFO"),
-                    ("🌡️", $"Nhiệt độ: {25 + random.Next(10)}.{random.Next(10)}°C", "SENSOR", "INFO"),
-                    ("💧", $"Độ ẩm: {60 + random.Next(20)}%", "SENSOR", "INFO"),
-                    ("🔄", "Đồng bộ dữ liệu thành công", "SYSTEM", "SUCCESS"),
-                    ("📶", $"Tín hiệu mạng: {85 + random.Next(15)}%", "NETWORK", "INFO")
-                };
-
-                var selected = logTypes[random.Next(logTypes.Length)];
-                AddSystemLog(selected.Item1, selected.Item2, selected.Item3, selected.Item4, DateTime.Now);
-            }
-        }
-
         private void AdminButton_Click(object sender, RoutedEventArgs e)
         {
             OpenModuleWindow("Quản trị người dùng", typeof(UserManagementPage));
@@ -308,52 +276,6 @@ namespace Station.Views
 				Debug.WriteLine($"❌ Lỗi âm thanh: {ex.Message}");
 			}
 		}
-		private void AlertTimeFilter_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is Button button)
-            {
-                // Get resources safely
-                var transparentBrush = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-                var whiteBrush = new SolidColorBrush(Microsoft.UI.Colors.White);
-                var secondaryBrush = Station.Services.ThemeBrushes.TryGet("MonitoringTextSecondaryBrush", out var secBrush)
-                    ? (SolidColorBrush)secBrush
-                    : new SolidColorBrush(Windows.UI.Color.FromArgb(255, 139, 148, 158));
-                var borderBrush = Station.Services.ThemeBrushes.TryGet("MonitoringBorderBrush", out var brdBrush)
-                    ? (SolidColorBrush)brdBrush
-                    : new SolidColorBrush(Windows.UI.Color.FromArgb(255, 48, 54, 61));
-                var accentBrush = Station.Services.ThemeBrushes.TryGet("MonitoringAccentButtonBrush", out var accBrush)
-                    ? (SolidColorBrush)accBrush
-                    : new SolidColorBrush(Windows.UI.Color.FromArgb(255, 33, 150, 243));
-
-                // Reset all filter buttons
-                AlertDayButton.Background = transparentBrush;
-                AlertDayButton.Foreground = secondaryBrush;
-                AlertDayButton.BorderBrush = borderBrush;
-                AlertDayButton.BorderThickness = new Thickness(1);
-
-                AlertWeekButton.Background = transparentBrush;
-                AlertWeekButton.Foreground = secondaryBrush;
-                AlertWeekButton.BorderBrush = borderBrush;
-                AlertWeekButton.BorderThickness = new Thickness(1);
-
-                AlertMonthButton.Background = transparentBrush;
-                AlertMonthButton.Foreground = secondaryBrush;
-                AlertMonthButton.BorderBrush = borderBrush;
-                AlertMonthButton.BorderThickness = new Thickness(1);
-
-                // Set clicked button as active
-                button.Background = accentBrush;
-                button.Foreground = whiteBrush;
-                button.BorderThickness = new Thickness(0);
-
-                // Get filter type
-                string filterTag = button.Tag?.ToString() ?? "Day";
-                Debug.WriteLine($"Alert time filter changed to: {filterTag}");
-
-                // TODO: Update alert distribution chart based on time filter
-            }
-        }
-
 		private async void InitializeSecurityMap()
 		{
 			try
@@ -459,6 +381,9 @@ namespace Station.Views
 				{
 					case "mapready":
 						Debug.WriteLine("Security map is ready");
+						break;
+					case "nodeselected":
+						OnMapNodeSelected(data);
 						break;
 					case "viewcamera":
 						HandleViewCamera(data.CameraId, data.NodeId);
@@ -591,64 +516,6 @@ namespace Station.Views
             catch (Exception ex)
             {
                 Debug.WriteLine($"Error updating nodes in map: {ex.Message}");
-            }
-        }
-
-        // ==== Relay Station Card Events ====
-
-        private void RelayCard_PointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-        {
-            if (sender is Border border)
-            {
-                border.BorderThickness = new Thickness(2);
-                border.BorderBrush = new SolidColorBrush(Microsoft.UI.Colors.DeepSkyBlue);
-            }
-        }
-
-        private void RelayCard_PointerExited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-        {
-            if (sender is Border border)
-            {
-                border.BorderThickness = new Thickness(1);
-            }
-        }
-
-        private async void RelayCard_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-        {
-            if (sender is Border border && border.Tag is string relayId)
-            {
-                Debug.WriteLine($"Relay station clicked: {relayId}");
-                await ShowRelayDataDialog(relayId);
-            }
-        }
-
-        private async System.Threading.Tasks.Task ShowRelayDataDialog(string relayId)
-        {
-            if (!HasMonitorDetailAccess())
-                return;
-
-            try
-            {
-                var dialog = new DeviceDataDialog(relayId)
-                {
-                    XamlRoot = this.XamlRoot
-                };
-
-                await dialog.ShowAsync();
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"Error opening relay data dialog: {ex.Message}");
-
-                var errorDialog = new ContentDialog
-                {
-                    Title = "Lỗi",
-                    Content = $"Không thể mở thông tin trạm: {ex.Message}",
-                    CloseButtonText = "Đóng",
-                    XamlRoot = this.XamlRoot
-                };
-
-                await errorDialog.ShowAsync();
             }
         }
 
@@ -1542,6 +1409,21 @@ namespace Station.Views
 			[JsonPropertyName("nodeId")]
 			public string? NodeId { get; set; }
 
+			[JsonPropertyName("nodeName")]
+			public string? NodeName { get; set; }
+
+			[JsonPropertyName("nodeCode")]
+			public string? NodeCode { get; set; }
+
+			[JsonPropertyName("lineName")]
+			public string? LineName { get; set; }
+
+			[JsonPropertyName("isHub")]
+			public bool IsHub { get; set; }
+
+			[JsonPropertyName("status")]
+			public string? Status { get; set; }
+
 			// Thêm 2 dòng này
 			[JsonPropertyName("lng")]
 			public double Lng { get; set; }
@@ -1549,188 +1431,12 @@ namespace Station.Views
 			[JsonPropertyName("lat")]
 			public double Lat { get; set; }
 		}
-		#region Camera Rotation Methods
-
-		private void InitializeCameraRotation()
-        {
-            // Timer for camera rotation
-            _cameraRotationTimer = new DispatcherTimer
-            {
-                Interval = TimeSpan.FromSeconds(1)
-            };
-            _cameraRotationTimer.Tick += CameraRotationTimer_Tick;
-            _cameraRotationTimer.Start();
-
-            // Timer for camera time display
-            _cameraTimeTimer = new DispatcherTimer
-            {
-                Interval = TimeSpan.FromSeconds(1)
-            };
-            _cameraTimeTimer.Tick += CameraTimeTimer_Tick;
-            _cameraTimeTimer.Start();
-
-            // Display first camera
-            UpdateCurrentCamera();
-
-            // Simulate alert detection after 15 seconds
-            SimulateAlertDetection();
-        }
-
-        private void CameraRotationTimer_Tick(object sender, object e)
-        {
-            if (_isPaused || _focusedCamera != null)
-                return;
-
-            var cameras = _mockForCameras.Cameras;
-            if (cameras.Count == 0) return;
-
-            _rotationCountdown--;
-
-            if (_rotationCountdown <= 0)
-            {
-                _currentCameraIndex = (_currentCameraIndex + 1) % cameras.Count;
-                UpdateCurrentCamera();
-                _rotationCountdown = 10;
-            }
-
-            var nextIndex = (_currentCameraIndex + 1) % cameras.Count;
-            NextCameraInfo.Text = $"Tiếp: {cameras[nextIndex].CameraId} ({_rotationCountdown}s)";
-        }
-
-        private void CameraTimeTimer_Tick(object sender, object e)
-        {
-            CurrentCameraTime.Text = DateTime.Now.ToString("HH:mm:ss");
-        }
-
-        private void UpdateCurrentCamera()
-        {
-            var cameras = _mockForCameras.Cameras;
-            if (cameras.Count == 0) return;
-
-            Services.SimulatedCamera cam;
-            if (_focusedCamera != null)
-            {
-                cam = cameras.FirstOrDefault(c => c.CameraId == _focusedCamera)
-                      ?? cameras[_currentCameraIndex % cameras.Count];
-            }
-            else
-            {
-                cam = cameras[_currentCameraIndex % cameras.Count];
-            }
-
-            CurrentCameraName.Text = $"{cam.CameraId} — {cam.Location}";
-            bool isOnline = cam.IsOnline;
-
-            // Update status badge
-            if (isOnline)
-            {
-                CurrentCameraStatus.Text = "Online";
-                CurrentCameraStatusBadge.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 34, 197, 94)); // Green
-                NoSignalOverlay.Visibility = Visibility.Collapsed;
-            }
-            else
-            {
-                CurrentCameraStatus.Text = "Offline";
-                CurrentCameraStatusBadge.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 239, 68, 68)); // Red
-                NoSignalOverlay.Visibility = Visibility.Visible;
-            }
-
-            // Update rotation info
-            if (_focusedCamera != null)
-            {
-                CameraRotationInfo.Text = "Đang focus (Cảnh báo)";
-                NextCameraInfo.Text = "Chờ xử lý...";
-            }
-            else if (_isPaused)
-            {
-                CameraRotationInfo.Text = "⏸️ Đã tạm dừng";
-                NextCameraInfo.Text = "";
-            }
-            else
-            {
-                CameraRotationInfo.Text = "Tự động: 10s";
-            }
-        }
-
-        private void CameraPauseButton_Click(object sender, RoutedEventArgs e)
-        {
-            _isPaused = !_isPaused;
-
-            if (_isPaused)
-            {
-                CameraPauseIcon.Glyph = "\uE768"; // Play icon
-                CameraRotationInfo.Text = "⏸️ Đã tạm dừng";
-                NextCameraInfo.Text = "";
-            }
-            else
-            {
-                CameraPauseIcon.Glyph = "\uE769"; // Pause icon
-                CameraRotationInfo.Text = "Tự động: 10s";
-                _rotationCountdown = 10;
-            }
-        }
-
-        private async void SimulateAlertDetection()
-        {
-            await System.Threading.Tasks.Task.Delay(15000);
-
-            // Focus on first online camera from MockDataService
-            var firstOnline = _mockForCameras.Cameras.FirstOrDefault(c => c.IsOnline);
-            if (firstOnline == null) return;
-            FocusOnCameraAlert(firstOnline.CameraId, "Phát hiện chuyển động bất thường");
-
-            // After 10 seconds, clear focus and resume rotation
-            await System.Threading.Tasks.Task.Delay(10000);
-            ClearCameraFocus();
-        }
-
-        private void FocusOnCameraAlert(string cameraName, string alertMessage)
-        {
-            _focusedCamera = cameraName;
-            var cameras = _mockForCameras.Cameras;
-            int idx = 0;
-            for (int i = 0; i < cameras.Count; i++)
-            {
-                if (cameras[i].CameraId == cameraName) { idx = i; break; }
-            }
-            _currentCameraIndex = idx;
-
-            UpdateCurrentCamera();
-
-            // Show alert overlay
-            AlertMessageText.Text = alertMessage.ToUpper();
-            AlertOverlay.Visibility = Visibility.Visible;
-
-            Debug.WriteLine($"Camera focus: {cameraName} - {alertMessage}");
-        }
-
-        private void ClearCameraFocus()
-        {
-            _focusedCamera = null;
-            AlertOverlay.Visibility = Visibility.Collapsed;
-            _rotationCountdown = 10;
-            UpdateCurrentCamera();
-
-            Debug.WriteLine("Camera focus cleared, resuming rotation");
-        }
-
-		#endregion
 
 		#region Alert Filter Handlers - Removed (UI redesigned)
 		// Old alert filter methods removed as UI was redesigned
 		#endregion
 
 		#region Alert Notification (Flash + Badge)
-
-		/// <summary>Cảnh báo mới: đưa camera quay vòng về node đó (nếu có trong danh sách).</summary>
-		private void OnAlertRaisedForUI(object? sender, Station.Models.Alert alert)
-		{
-			if (!string.IsNullOrEmpty(alert.CameraId)
-				&& _mockForCameras.Cameras.Any(c => c.CameraId == alert.CameraId))
-			{
-				FocusOnCameraAlert(alert.CameraId, alert.Title);
-			}
-		}
 
 		// Cảnh báo đang tô trên bản đồ: id node -> cảnh báo nặng nhất của node đó.
 		private Dictionary<string, Station.Models.Alert> _mapAlerts = new();

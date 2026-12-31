@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
 using Station.Models;
@@ -21,7 +22,7 @@ namespace Station.ServicesV2
     ///   GetPendingJoinRequestsAsync/ApproveJoinRequestAsync/RejectJoinRequestAsync luôn
     ///   trả về rỗng/false, event NewJoinRequest không bao giờ raise.
     /// </summary>
-    public partial class DataService : IDataService, IAsyncDisposable
+    public partial class DataService : IDataService, IClipCaptureClient, IAsyncDisposable
     {
         private const string DefaultLineId = "LINE-DEFAULT";
         private const string DefaultLineName = "Tất cả node";
@@ -40,6 +41,10 @@ namespace Station.ServicesV2
         // initialization must run only once or hub handlers and topology loads pile up.
         private int _started;
         private DateTimeOffset _loginBlockedUntil;
+
+        // Startup load (thread pool, with retries) and the reload after registering a device can
+        // overlap; serialize them so an older snapshot never overwrites a newer one.
+        private readonly SemaphoreSlim _topologyLock = new(1, 1);
 
         private List<SimulatedSensor> _sensors = new();
         private List<SimulatedCamera> _cameras = new();
@@ -104,6 +109,19 @@ namespace Station.ServicesV2
         }
 
         private async Task LoadTopologyAsync()
+        {
+            await _topologyLock.WaitAsync();
+            try
+            {
+                await LoadTopologyCoreAsync();
+            }
+            finally
+            {
+                _topologyLock.Release();
+            }
+        }
+
+        private async Task LoadTopologyCoreAsync()
         {
             var nodeDtos = await _apiClient.GetNodesAsync();
             var sensorDtos = await _apiClient.GetSensorsAsync();
@@ -328,6 +346,89 @@ namespace Station.ServicesV2
             System.Diagnostics.Debug.WriteLine(
                 "[DataService] RejectJoinRequestAsync: BackendV2 chưa hỗ trợ device-join flow.");
             return Task.FromResult(false);
+        }
+
+        public IClipCaptureClient ClipCapture => this;
+
+        public Task<ClipOverviewDto> GetClipOverviewAsync(CancellationToken cancellationToken = default)
+            => _apiClient.GetClipOverviewAsync(cancellationToken);
+
+        public Task<ClipOverviewDto> SaveClipSettingsAsync(ClipSettingsDto settings, CancellationToken cancellationToken = default)
+            => _apiClient.SaveClipSettingsAsync(settings, cancellationToken);
+
+        public Task RunClipCaptureNowAsync(CancellationToken cancellationToken = default)
+            => _apiClient.RunClipCaptureNowAsync(cancellationToken);
+
+        public async Task<PiCameraRegistrationResult> RegisterPiCameraAsync(
+            PiCameraRegistration registration, CancellationToken cancellationToken = default)
+        {
+            var node = new NodeCreateRequest(
+                Id: registration.NodeId,
+                Code: registration.NodeId,
+                Name: registration.DeviceName,
+                Description: "Raspberry Pi camera",
+                IpAddress: registration.IpAddress,
+                CameraId: registration.CameraId,
+                Status: 0); // NodeStatus.Online
+
+            var camera = new CameraCreateRequest(
+                Id: registration.CameraId,
+                Name: PiCameraSetup.CameraNameFor(registration.DeviceName),
+                Description: $"Raspberry Pi {registration.IpAddress}",
+                NodeId: registration.NodeId,
+                StreamUrl: $"/ws/camera/{registration.CameraId}/view",
+                Protocol: 2, // CameraProtocol.WebSocket
+                Status: 0,   // CameraStatus.Online
+                Resolution: PiCameraSetup.Resolution,
+                Fps: PiCameraSetup.Fps,
+                Codec: "MJPEG");
+
+            await _apiClient.CreateNodeAsync(node, cancellationToken);
+            try
+            {
+                await _apiClient.CreateCameraAsync(camera, cancellationToken);
+            }
+            catch
+            {
+                // Không để lại node không có camera trong DB.
+                try { await _apiClient.DeleteNodeAsync(node.Id, CancellationToken.None); }
+                catch (Exception cleanupEx)
+                {
+                    System.Diagnostics.Debug.WriteLine(
+                        $"[DataService] Không xoá được node {node.Id} sau khi tạo camera lỗi: {cleanupEx.Message}");
+                }
+                throw;
+            }
+
+            // Node + camera are committed from here on: a failed reload must not report the
+            // registration as failed (a retry would hit duplicate keys).
+            try
+            {
+                await LoadTopologyAsync();
+                RunOnUi(() => TopologyLoaded?.Invoke(this, EventArgs.Empty));
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(
+                    $"[DataService] Đã tạo {registration.CameraId} nhưng tải lại topology lỗi: {ex.Message}");
+            }
+
+            var registered = _cameras.FirstOrDefault(c => c.CameraId == registration.CameraId)
+                ?? MapCamera(new CameraDto
+                {
+                    Id = camera.Id,
+                    CameraName = camera.Name,
+                    NodeId = camera.NodeId,
+                    StreamUrl = camera.StreamUrl,
+                    Description = camera.Description,
+                    Resolution = camera.Resolution ?? string.Empty,
+                    Fps = camera.Fps,
+                    Codec = camera.Codec ?? string.Empty
+                }, new Dictionary<string, TunnelNode>());
+
+            var ingestBase = PiCameraSetup.BackendWebSocketBaseFor(new Uri(_baseUrl), registration.IpAddress);
+            return new PiCameraRegistrationResult(
+                registered, PiCameraSetup.PublishCommand(ingestBase, registration.CameraId));
         }
 
         public async ValueTask DisposeAsync()
