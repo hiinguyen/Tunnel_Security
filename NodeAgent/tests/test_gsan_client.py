@@ -34,7 +34,7 @@ def fake_gateway(server, result):
     while time.time() < deadline:
         try:
             seen += reader.feed(conn.recv(4096))
-        except socket.timeout:
+        except TimeoutError:
             break
     result["after"] = seen
     conn.close()

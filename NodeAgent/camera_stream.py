@@ -12,7 +12,7 @@ _OBJECT = struct.Struct("<BBHHHHH")
 
 
 def _u16(v):
-    return max(0, min(65535, int(round(float(v)))))
+    return max(0, min(65535, round(float(v))))
 
 
 def chunk_datagrams(jpeg: bytes, seq: int, ts: float) -> list:
@@ -25,7 +25,7 @@ def encode_meta(seq: int, ts: float, detections: list) -> bytes:
     out = bytearray(_META_HEADER.pack(seq, ts, len(dets)))
     for d in dets:
         x1, y1, x2, y2 = d["box"]
-        conf = max(0, min(255, int(round(float(d.get("conf", 0.0)) * 255))))
+        conf = max(0, min(255, round(float(d.get("conf", 0.0)) * 255)))
         out += _OBJECT.pack(int(d.get("class_id", 0)) & 0xFF, conf, _u16(x1), _u16(y1), _u16(x2), _u16(y2),
                             _u16(d.get("track_id") or 0))
     return bytes(out)
