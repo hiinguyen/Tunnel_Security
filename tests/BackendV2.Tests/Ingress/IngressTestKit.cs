@@ -1,9 +1,12 @@
 using BackendV2.Gateway;
+using BackendV2.Gateway.Alerts;
 using BackendV2.Gateway.Commands;
 using BackendV2.Gateway.Health;
 using BackendV2.Gateway.Ingestion;
 using BackendV2.Gateway.Ingress;
 using BackendV2.Gateway.Mqtt;
+using BackendV2.Gateway.Provisioning;
+using BackendV2.Models;
 using BackendV2.Tests.Support;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -56,6 +59,30 @@ internal sealed class FakeCommandStates : ICommandStateSink
     public void OnCommandState(int gateway, UsmsCommandStateMessage state) => Received.Add((gateway, state));
 }
 
+internal sealed class FakeAlertSink : IAlertSink
+{
+    public List<AlertEvent> Events { get; } = [];
+
+    public void Post(AlertEvent e) => Events.Add(e);
+}
+
+internal sealed class FakeRawPackets : IRawPacketSink
+{
+    public List<RawPacket> Packets { get; } = [];
+
+    public void Enqueue(RawPacket packet) => Packets.Add(packet);
+}
+
+internal sealed class FakeRegistry : IRegistrySink
+{
+    public List<(int Line, UsmsJoinMessage Join, DateTimeOffset At)> Joins { get; } = [];
+    public List<(int Line, long Revision)> Reported { get; } = [];
+
+    public void OnJoin(int gateway, UsmsJoinMessage join, DateTimeOffset receivedAt) => Joins.Add((gateway, join, receivedAt));
+
+    public void OnReportedRevision(int gateway, long revision, DateTimeOffset receivedAt) => Reported.Add((gateway, revision));
+}
+
 internal sealed class FakeLegacy : ILegacyMessageHandler
 {
     public List<string> Topics { get; } = [];
@@ -78,6 +105,9 @@ internal sealed class IngressRig
     public FakeHealth Health { get; } = new();
     public FakeIngestion Ingestion { get; } = new();
     public FakeCommandStates Commands { get; } = new();
+    public FakeAlertSink Alerts { get; } = new();
+    public FakeRawPackets RawPackets { get; } = new();
+    public FakeRegistry Registry { get; } = new();
     public FakeLegacy Legacy { get; } = new();
     public IngressCounters Counters { get; } = new();
     public CapturingLogger<GatewayIngress> Logger { get; } = new();
@@ -89,7 +119,7 @@ internal sealed class IngressRig
         Topology.UpsertNode(new NodeEntry(1, 3, "L1-N3", 100));
         Topology.UpsertNode(new NodeEntry(1, 7, "L1-N7", 101));
         Ingress = new GatewayIngress(
-            Topology, Health, Ingestion, Commands, Legacy, Counters, new DuplicateFilter(),
+            Topology, Health, Ingestion, Commands, Alerts, RawPackets, Registry, Legacy, Counters, new DuplicateFilter(),
             Options.Create(new StationOptions { Id = Station }), Time, Logger);
     }
 

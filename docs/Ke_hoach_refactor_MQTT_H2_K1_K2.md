@@ -275,6 +275,10 @@ Nguyên tắc chung cho mọi bước:
 
 ### B9. `join` và `registry` (gia nhập theo danh sách đã duyệt)
 
+- **Trạng thái 31/12/2026**: xong phía Station (lưu `join`, duyệt, từ chối, thu hồi, đăng `registry`, ba mức Đã lưu / Đã gửi / Đã áp).
+  Chưa làm phía Gateway: LineGateway chưa gửi `join`, chưa nhận `registry`, chưa báo `reg_rev`, nên với Gateway thật mọi quyết định dừng ở Đã gửi.
+  Số hiệu Node vẫn cấp theo từng tuyến (`L{k}-N{n}`), chờ quyết định về định danh toàn hệ thống.
+  Thiết bị gia nhập bằng khoá A1 không nằm trong `registry` và vẫn dùng đường cũ.
 - **Mục tiêu**: Phụ lục A Mục 6, 7; Tệp 06 UC-6.3.
 - **Tệp**:
   - Line comms: phiên chưa duyệt giữ ở trạng thái chờ, không chuyển dữ liệu, không nhận lệnh; Node có trong danh sách thì nhận ngay; `revoked` thì đóng phiên.

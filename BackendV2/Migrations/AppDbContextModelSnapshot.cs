@@ -17,7 +17,7 @@ namespace BackendV2.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.9")
+                .HasAnnotation("ProductVersion", "10.0.13")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -58,6 +58,11 @@ namespace BackendV2.Migrations
 
                     b.Property<string>("NodeId")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Occurrences")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
 
                     b.Property<DateTimeOffset?>("ResolvedAt")
                         .HasColumnType("datetimeoffset");
@@ -200,6 +205,68 @@ namespace BackendV2.Migrations
                     b.HasIndex("NodeId");
 
                     b.ToTable("Cameras");
+                });
+
+            modelBuilder.Entity("BackendV2.Models.CommandRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ArgsJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("Code")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("GatewayState")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<int>("LineId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Node")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Op")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("ResultJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Stage")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("Until")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FinishedAt");
+
+                    b.HasIndex("LineId", "CreatedAt");
+
+                    b.ToTable("Commands");
                 });
 
             modelBuilder.Entity("BackendV2.Models.DeviceIdentity", b =>
@@ -347,6 +414,31 @@ namespace BackendV2.Migrations
                     b.ToTable("Lines");
                 });
 
+            modelBuilder.Entity("BackendV2.Models.LineRegistry", b =>
+                {
+                    b.Property<int>("LineId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("NeedsReconcile")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset?>("ReportedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<long?>("ReportedRev")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("Rev")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("SentRev")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("LineId");
+
+                    b.ToTable("LineRegistries");
+                });
+
             modelBuilder.Entity("BackendV2.Models.Node", b =>
                 {
                     b.Property<string>("Id")
@@ -363,6 +455,13 @@ namespace BackendV2.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("DeletedBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
 
                     b.Property<string>("Description")
                         .IsRequired()
@@ -425,6 +524,84 @@ namespace BackendV2.Migrations
                         .HasFilter("[LineId] IS NOT NULL AND [NodeByteId] IS NOT NULL");
 
                     b.ToTable("Nodes");
+                });
+
+            modelBuilder.Entity("BackendV2.Models.NodeRegistration", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("DecidedBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<int>("Decision")
+                        .HasColumnType("int");
+
+                    b.Property<long?>("DecisionRev")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("FirstHelloAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("HelloCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Ip")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<bool>("IsAwaitingDecision")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("JoinReason")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("LastRequestAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("LineId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("NhUid")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<short?>("NodeByteId")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("NodeId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("PiUid")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int?>("PreviousNode")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RejectedNhUid")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("RequestedNhUid")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NodeId");
+
+                    b.HasIndex("LineId", "PiUid")
+                        .IsUnique();
+
+                    b.ToTable("NodeRegistrations");
                 });
 
             modelBuilder.Entity("BackendV2.Models.RefreshToken", b =>
@@ -647,12 +824,30 @@ namespace BackendV2.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("BackendV2.Models.LineRegistry", b =>
+                {
+                    b.HasOne("BackendV2.Models.Line", null)
+                        .WithMany()
+                        .HasForeignKey("LineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("BackendV2.Models.Node", b =>
                 {
                     b.HasOne("BackendV2.Models.Line", null)
                         .WithMany()
                         .HasForeignKey("LineId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("BackendV2.Models.NodeRegistration", b =>
+                {
+                    b.HasOne("BackendV2.Models.Line", null)
+                        .WithMany()
+                        .HasForeignKey("LineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("BackendV2.Models.RefreshToken", b =>

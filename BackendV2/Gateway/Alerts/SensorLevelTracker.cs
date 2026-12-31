@@ -40,6 +40,15 @@ public sealed class SensorLevelTracker
     /// <summary>Quên mức của cảm biến (ví dụ operator đóng cảnh báo tay), để lần vượt ngưỡng sau báo lại.</summary>
     public void Reset(string sensorId) => _states.TryRemove(sensorId, out _);
 
+    /// <summary>Như <see cref="Reset"/> cho mọi cảm biến có mã bắt đầu bằng <paramref name="prefix"/>.</summary>
+    public void ResetAll(string prefix)
+    {
+        foreach (var id in _states.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)))
+        {
+            _states.TryRemove(id, out _);
+        }
+    }
+
     /// <summary>Trả về mức mới nếu mức đã lọc thay đổi, ngược lại null.</summary>
     public ReadingLevel? Observe(string sensorId, ReadingLevel level)
     {

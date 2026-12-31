@@ -29,13 +29,6 @@ public class AuthController : ControllerBase
                || User.IsInRole("StationManager");
     }
 
-    [HttpPost("register")]
-    public async Task<IActionResult> Register([FromBody] RegisterRequest req, CancellationToken ct)
-    {
-        await _auth.RegisterAsync(req, ct);
-        return NoContent();
-    }
-
     [HttpPost("login")]
     public async Task<ActionResult<LoginResponse>> Login([FromBody] LoginRequest req, CancellationToken ct)
     {

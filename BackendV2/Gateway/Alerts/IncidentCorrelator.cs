@@ -24,16 +24,19 @@ public static class IncidentCorrelator
 
     public static IncidentType TypeOf(string? sensorKind) => sensorKind switch
     {
-        "radar" => IncidentType.Intrusion,
+        AlertRules.RadarKind => IncidentType.Intrusion,
         "water" => IncidentType.Flood,
         null => IncidentType.DeviceFault,
         _ => IncidentType.Environment
     };
 
+    public static IncidentType TypeOf(Alert alert) =>
+        AlertRules.IsSecurity(alert) ? IncidentType.Intrusion : TypeOf(alert.SensorKind);
+
     public static CorrelationDecision Decide(
         Alert alert, IEnumerable<Alert> activeAlerts, IEnumerable<Incident> openIncidents, DateTimeOffset now)
     {
-        if (alert.SensorId is null || alert.LineId is not { } line || alert.NodeByteId is not { } node || alert.IncidentId is not null)
+        if (!AlertRules.IsFieldSignal(alert) || alert.LineId is not { } line || alert.NodeByteId is not { } node || alert.IncidentId is not null)
         {
             return CorrelationDecision.None;
         }
@@ -52,7 +55,7 @@ public static class IncidentCorrelator
 
         if (alert.Severity == AlertSeverity.Critical)
         {
-            return new CorrelationDecision(null, TypeOf(alert.SensorKind), []);
+            return new CorrelationDecision(null, TypeOf(alert), []);
         }
 
         if (alert.Severity != AlertSeverity.High)
@@ -62,7 +65,7 @@ public static class IncidentCorrelator
 
         var partners = activeAlerts
             .Where(a => a.Id != alert.Id
-                        && a.SensorId is not null
+                        && AlertRules.IsFieldSignal(a)
                         && a.IncidentId is null
                         && a.State != AlertState.Resolved
                         && a.LineId == line
@@ -74,7 +77,7 @@ public static class IncidentCorrelator
             return CorrelationDecision.None;
         }
 
-        var type = partners.Select(p => TypeOf(p.SensorKind)).Append(TypeOf(alert.SensorKind)).Max();
+        var type = partners.Select(TypeOf).Append(TypeOf(alert)).Max();
         return new CorrelationDecision(null, type, partners.Select(p => p.Id).ToList());
     }
 

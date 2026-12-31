@@ -1,6 +1,9 @@
 using System;
+using System.Text.Json;
+using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.Web.WebView2.Core;
 
 namespace Station.Controls;
 
@@ -11,9 +14,17 @@ namespace Station.Controls;
 /// </summary>
 public sealed partial class CameraVideoControl : UserControl
 {
+    private const string TokenRequest = "stream-token";
+
     private bool _webViewReady;
     private int _loadGeneration;
     private string? _currentContent; // track last-rendered state to avoid redundant navigations
+
+    /// <summary>
+    /// Cấp access token còn hạn cho luồng WebSocket của BackendV2; null khi URL không thuộc backend đang dùng.
+    /// Trang hỏi lại ở mỗi lần nối nên luồng nối lại sau nhiều giờ vẫn có token mới.
+    /// </summary>
+    public static Func<Uri, Task<string?>>? StreamTokenProvider { get; set; }
 
     public CameraVideoControl()
     {
@@ -84,6 +95,9 @@ public sealed partial class CameraVideoControl : UserControl
             VideoView.CoreWebView2.Settings.IsZoomControlEnabled         = false;
             VideoView.CoreWebView2.Settings.AreBrowserAcceleratorKeysEnabled = false;
 
+            VideoView.CoreWebView2.WebMessageReceived -= OnWebMessageReceived;
+            VideoView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
+
             _webViewReady = true;
             UpdateContent();
         }
@@ -98,6 +112,22 @@ public sealed partial class CameraVideoControl : UserControl
         _loadGeneration++;
         _webViewReady = false;
         _currentContent = null;
+    }
+
+    private async void OnWebMessageReceived(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs args)
+    {
+        try
+        {
+            if (args.TryGetWebMessageAsString() != TokenRequest || !Uri.TryCreate(StreamUrl, UriKind.Absolute, out var stream)) return;
+
+            var token = StreamTokenProvider is { } provider ? await provider(stream) : null;
+            if (_webViewReady) sender.PostWebMessageAsString(token ?? string.Empty);
+        }
+        catch (Exception ex)
+        {
+            // Không trả lời thì trang tự hỏi lại; lỗi ở đây không được lọt ra vòng thông điệp của cửa sổ.
+            System.Diagnostics.Debug.WriteLine($"[CameraVideoControl] Token request failed: {ex.Message}");
+        }
     }
 
     // ── Content routing ───────────────────────────────────────────────────────
@@ -175,6 +205,7 @@ public sealed partial class CameraVideoControl : UserControl
     // in a burst, which is the root cause of the "frame jump" artifact.
     // The resolution string (e.g. "640×480") is forwarded as ?w=&h= query params
     // so the backend can resize frames before returning them.
+    // URL lấy từ CSDL nên phải mã hóa JSON trước khi vào script: bộ mã hóa mặc định đổi cả nháy đơn và dấu nhỏ hơn.
     private static string BuildStreamPage(string streamUrl, string resolution)
     {
         var slashStream = streamUrl.LastIndexOf("/stream");
@@ -196,7 +227,7 @@ public sealed partial class CameraVideoControl : UserControl
     var cv  = document.getElementById('cv');
     var ctx = cv.getContext('2d');
     var img = document.getElementById('buf');
-    var url = '{frameUrl}';
+    var url = {JsonSerializer.Serialize(frameUrl)};
     var on  = true;
 
     function resize() {{ cv.width = innerWidth || 320; cv.height = innerHeight || 240; }}
@@ -235,7 +266,7 @@ public sealed partial class CameraVideoControl : UserControl
     var cv  = document.getElementById('cv');
     var ctx = cv.getContext('2d');
     var img = document.getElementById('buf');
-    var url = '{wsUrl}';
+    var url = {JsonSerializer.Serialize(wsUrl)};
     var on  = true;
     var ws  = null;
     var currentBlobUrl = null;
@@ -280,9 +311,21 @@ public sealed partial class CameraVideoControl : UserControl
       }}
     }}, 250);
 
+    // The access token never sits in the page: it is asked for on every (re)connect.
+    var retry = null;
     function connect() {{
       if (!on) return;
-      ws = new WebSocket(url);
+      clearTimeout(retry);
+      retry = setTimeout(connect, 10000);
+      window.chrome.webview.postMessage('{TokenRequest}');
+    }}
+    window.chrome.webview.addEventListener('message', function(ev) {{
+      clearTimeout(retry);
+      if (on && (!ws || ws.readyState === WebSocket.CLOSED)) open(ev.data);
+    }});
+
+    function open(token) {{
+      ws = new WebSocket(token ? url + '?access_token=' + encodeURIComponent(token) : url);
       ws.binaryType = 'blob';
       ws.onmessage = function(ev) {{
         if (typeof ev.data === 'string') {{
@@ -294,7 +337,7 @@ public sealed partial class CameraVideoControl : UserControl
         currentBlobUrl = URL.createObjectURL(ev.data);
         img.src = currentBlobUrl;
       }};
-      ws.onclose = function() {{ if (on) setTimeout(connect, 1000); }};
+      ws.onclose = function() {{ if (on) retry = setTimeout(connect, 1000); }};
       ws.onerror = function() {{ ws.close(); }};
     }}
 

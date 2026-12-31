@@ -15,9 +15,11 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.13" />
     <PackageReference Include="MQTTnet" Version="5.2.0.1603" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
-    <!-- Ghi đè bản 9.0.x có lỗ hổng (GHSA-846f-f764-76mx) mà Microsoft.Data.SqlClient kéo theo. -->
+    <!-- Ghi đè các bản có lỗ hổng (GHSA-846f-f764-76mx, GHSA-jhxf-6qff-p2jg) mà Microsoft.Data.SqlClient kéo theo. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
   </ItemGroup>
 

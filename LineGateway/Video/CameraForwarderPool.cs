@@ -40,7 +40,7 @@ public sealed class CameraForwarderPool(
     private (CameraForwarder, Task) Start(int lineId, byte nodeId)
     {
         var uri = new Uri($"{options.Value.CameraIngestBaseUrl.TrimEnd('/')}/CAM-L{lineId}-N{nodeId}/ingest");
-        var forwarder = new CameraForwarder(uri, loggers.CreateLogger<CameraForwarder>());
+        var forwarder = new CameraForwarder(uri, options.Value.CameraIngestKey, loggers.CreateLogger<CameraForwarder>());
         return (forwarder, Task.Run(() => forwarder.RunAsync(_stopping.Token)));
     }
 

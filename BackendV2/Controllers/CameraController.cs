@@ -1,3 +1,4 @@
+using BackendV2.Auth;
 using BackendV2.Data;
 using BackendV2.Models;
 using Microsoft.AspNetCore.Authorization;
@@ -21,7 +22,7 @@ namespace BackendV2.Controllers
         [HttpGet]
         public async Task<ActionResult<List<Camera>>> GetAll()
         {
-            var cameras = await _db.Cameras.ToListAsync();
+            var cameras = await _db.Cameras.Where(c => _db.Nodes.Any(n => n.Id == c.NodeId)).ToListAsync();
             return Ok(cameras);
         }
 
@@ -37,6 +38,7 @@ namespace BackendV2.Controllers
         }
 
         [HttpPost]
+        [Authorize(Policy = Policies.DeviceManagement)]
         public async Task<ActionResult<Camera>> Create(Camera camera)
         {
             _db.Cameras.Add(camera);
@@ -45,6 +47,7 @@ namespace BackendV2.Controllers
         }
 
         [HttpPut("{id}")]
+        [Authorize(Policy = Policies.DeviceManagement)]
         public async Task<IActionResult> Update(string id, Camera camera)
         {
             if (id != camera.Id)
@@ -67,6 +70,7 @@ namespace BackendV2.Controllers
         }
 
         [HttpDelete("{id}")]
+        [Authorize(Policy = Policies.DeviceManagement)]
         public async Task<IActionResult> Delete(string id)
         {
             var existing = await _db.Cameras.FindAsync(id);

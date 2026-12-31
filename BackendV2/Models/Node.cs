@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace BackendV2.Models
 {
     public enum NodeStatus
@@ -49,5 +51,10 @@ namespace BackendV2.Models
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public DateTime? UpdatedAt { get; set; }
+
+        /// <summary>Lúc node bị xóa; bản ghi được giữ cho lịch sử và để số hiệu không bị cấp lại. Null = đang dùng.</summary>
+        [JsonIgnore] public DateTimeOffset? DeletedAt { get; set; }
+
+        [JsonIgnore] public string? DeletedBy { get; set; }
     }
 }

@@ -1,3 +1,4 @@
+using BackendV2.Gateway.Alerts;
 using BackendV2.Gateway.Ingestion;
 using BackendV2.Gateway.Ingress;
 using Microsoft.Extensions.Logging;
@@ -264,7 +265,7 @@ public class GatewayIngressTests
     }
 
     [Fact]
-    public async Task Event_and_ai_items_are_counted_and_unknown_kind_is_counted()
+    public async Task Event_and_ai_items_become_alert_signals_and_unknown_kind_is_only_counted()
     {
         var body = Items(
             """{"k":"evt","node":3,"blk":"nh","t":5,"code":2101,"args":{"zone":1}}""",
@@ -276,6 +277,8 @@ public class GatewayIngressTests
         Assert.Equal(2, _rig.Counters.Get(IngressOutcome.Event));
         Assert.Equal(1, _rig.Counters.Get(IngressOutcome.UnknownKind));
         Assert.Contains(_rig.Logger.Entries, e => e.Level == LogLevel.Information && e.Message.Contains("2101"));
+        Assert.Equal([("L1-N3", "intrusion"), ("L1-N7", "edge_ai")],
+            _rig.Alerts.Events.Cast<FieldEventRaised>().Select(e => (e.Node.NodeId, e.Rule)));
     }
 
     // ---- B7: status, LWT, link, linkstats ----
@@ -364,7 +367,7 @@ public class GatewayIngressTests
     // ---- B10: raw, join, cmd/state ----
 
     [Fact]
-    public async Task Raw_is_counted_by_reason_and_warned_with_node_reason_and_length()
+    public async Task Raw_is_stored_counted_by_reason_and_warned_with_node_reason_and_length()
     {
         await _rig.SendAsync(IngressRig.Topic("raw"),
             IngressRig.Envelope("\"node\":3,\"ct\":1,\"reason\":\"UNKNOWN_TYPE\",\"bytes\":\"fgEEAAAAAEA=\""));
@@ -376,16 +379,38 @@ public class GatewayIngressTests
         var warning = Assert.Single(_rig.Logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("UNKNOWN_TYPE"));
         Assert.Contains("3", warning.Message);
         Assert.Contains("8", warning.Message); // 8 byte sau khi giải base64.
+        Assert.Equal([("UNKNOWN_TYPE", 8), ("other", 1)], _rig.RawPackets.Packets.Select(p => (p.Reason, p.Bytes.Length)));
+        Assert.All(_rig.RawPackets.Packets, p => Assert.Equal((1, 3), (p.LineId, p.Node)));
     }
 
     [Fact]
-    public async Task Join_is_counted_and_logged()
+    public async Task Oversized_raw_bytes_are_cut_before_they_are_queued()
+    {
+        await _rig.SendAsync(IngressRig.Topic("raw"),
+            IngressRig.Envelope($"\"node\":3,\"reason\":\"BAD_CRC\",\"bytes\":\"{Convert.ToBase64String(new byte[100_000])}\""));
+
+        Assert.Equal(17 * 1024, Assert.Single(_rig.RawPackets.Packets).Bytes.Length);
+    }
+
+    [Fact]
+    public async Task Join_is_counted_logged_and_handed_to_the_registry()
     {
         await _rig.SendAsync(IngressRig.Topic("join"),
             IngressRig.Envelope("\"pi_uid\":\"PI-00A1B2\",\"nh_uid\":\"NH-7731\",\"reason\":1,\"first\":1,\"hello\":4"));
 
         Assert.Equal(1, _rig.Counters.Get(IngressOutcome.Join));
         Assert.Contains(_rig.Logger.Entries, e => e.Level == LogLevel.Information && e.Message.Contains("PI-00A1B2"));
+        var (line, join, at) = Assert.Single(_rig.Registry.Joins);
+        Assert.Equal((1, "PI-00A1B2", "NH-7731", IngressRig.T0), (line, join.PiUid, join.NhUid, at));
+    }
+
+    [Fact]
+    public async Task Status_with_reg_rev_reports_the_applied_registry_revision()
+    {
+        await _rig.SendAsync(IngressRig.Topic("status"), IngressRig.Envelope("\"state\":\"online\",\"reg_rev\":12"));
+        await _rig.SendAsync(IngressRig.Topic("status"), IngressRig.Envelope("\"state\":\"online\"", seq: 2));
+
+        Assert.Equal([(1, 12L)], _rig.Registry.Reported);
     }
 
     [Fact]

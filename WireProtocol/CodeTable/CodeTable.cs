@@ -26,12 +26,18 @@ namespace WireProtocol.Codes
         [property: JsonPropertyName("from")] string From,
         [property: JsonPropertyName("prio")] string Priority);
 
-    /// <summary>Thao tác lệnh trên dây (<c>op</c>) và mã lệnh GSAN mà truyền thông tuyến giao cho Node.</summary>
+    /// <summary>Thao tác lệnh trên dây (<c>op</c>) và mã lệnh GSAN mà truyền thông tuyến giao cho Node.
+    /// Khối <see cref="GatewayBlock"/> là lệnh cho chính Gateway (kênh nguồn), không có mã GSAN nên <c>gsan</c> = 0.</summary>
     public sealed record CommandCode(
         [property: JsonPropertyName("op")] string Op,
         [property: JsonPropertyName("blk")] string Block,
         [property: JsonPropertyName("kind")] string Kind,
-        [property: JsonPropertyName("gsan")] byte Gsan);
+        [property: JsonPropertyName("gsan")] byte Gsan)
+    {
+        public const string GatewayBlock = "gw";
+
+        [JsonIgnore] public bool IsForGateway => Block == GatewayBlock;
+    }
 
     public sealed record ParamCode(
         [property: JsonPropertyName("code")] ushort Code,

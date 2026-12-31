@@ -1,10 +1,13 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using BackendV2.Gateway.Alerts;
 using BackendV2.Gateway.Commands;
 using BackendV2.Gateway.Health;
 using BackendV2.Gateway.Ingestion;
 using BackendV2.Gateway.Mqtt;
+using BackendV2.Gateway.Provisioning;
+using BackendV2.Models;
 using Microsoft.Extensions.Options;
 using WireProtocol;
 using WireProtocol.Codes;
@@ -26,12 +29,18 @@ public sealed class GatewayIngress : IMqttMessageHandler
     private const int MaxPayloadBytes = 1 << 20;
     private const int MaxWarningKeys = 10_000;
     private const int MaxLoggedText = 32;
+
+    /// <summary>Đủ cho một khung GSAN dài nhất (nội dung 16 KiB); phần dài hơn bị cắt để Gateway lỗi không làm đầy RAM và đĩa.</summary>
+    private const int MaxStoredRawBytes = 17 * 1024;
     private static readonly TimeSpan WarningInterval = TimeSpan.FromMinutes(1);
 
     private readonly TopologyCache _topology;
     private readonly IGatewayHealth _health;
     private readonly IMeasurementIngestion _ingestion;
     private readonly ICommandStateSink _commands;
+    private readonly IAlertSink _alerts;
+    private readonly IRawPacketSink _rawPackets;
+    private readonly IRegistrySink _registry;
     private readonly ILegacyMessageHandler _legacy;
     private readonly IngressCounters _counters;
     private readonly DuplicateFilter _duplicates;
@@ -45,6 +54,9 @@ public sealed class GatewayIngress : IMqttMessageHandler
         IGatewayHealth health,
         IMeasurementIngestion ingestion,
         ICommandStateSink commands,
+        IAlertSink alerts,
+        IRawPacketSink rawPackets,
+        IRegistrySink registry,
         ILegacyMessageHandler legacy,
         IngressCounters counters,
         DuplicateFilter duplicates,
@@ -56,6 +68,9 @@ public sealed class GatewayIngress : IMqttMessageHandler
         _health = health;
         _ingestion = ingestion;
         _commands = commands;
+        _alerts = alerts;
+        _rawPackets = rawPackets;
+        _registry = registry;
         _legacy = legacy;
         _counters = counters;
         _duplicates = duplicates;
@@ -182,7 +197,7 @@ public sealed class GatewayIngress : IMqttMessageHandler
 
             case UsmsTopicKind.Join when TryRead(payload, out UsmsJoinMessage? join, receivedAt, address):
                 _counters.Increment(IngressOutcome.Accepted);
-                HandleJoin(gw, join!);
+                HandleJoin(gw, join!, receivedAt);
                 break;
 
             case UsmsTopicKind.CommandState when TryRead(payload, out UsmsCommandStateMessage? state, receivedAt, address):
@@ -223,7 +238,7 @@ public sealed class GatewayIngress : IMqttMessageHandler
                     break;
 
                 case UsmsValues.Event or UsmsValues.EdgeAi:
-                    HandleEvent(node, item);
+                    HandleEvent(node, item, receivedAt);
                     break;
 
                 default:
@@ -355,9 +370,9 @@ public sealed class GatewayIngress : IMqttMessageHandler
     }
 
     /// <summary>
-    /// <c>evt</c> và <c>ai</c>: đếm và ghi log. Phân loại sự kiện đang chờ chủ cảnh báo (Lan Anh, C2), nên chưa lập cảnh báo nào.
+    /// <c>evt</c> và <c>ai</c>: phân loại rồi giao cho cảnh báo. Mốc của tín hiệu theo cùng quy tắc với số đo.
     /// </summary>
-    private void HandleEvent(NodeEntry node, UsmsItem item)
+    private void HandleEvent(NodeEntry node, UsmsItem item, DateTimeOffset receivedAt)
     {
         _counters.Increment(IngressOutcome.Event);
         _health.OnNodeSeen(node.LineId, node.NodeByteId);
@@ -371,6 +386,11 @@ public sealed class GatewayIngress : IMqttMessageHandler
             _logger.LogInformation("[Ingress] {Node}: ai event blk={Block} ai={Ai}",
                 node.NodeId, Truncate(item.Block, MaxLoggedText), item.Ai?.ToJsonString());
         }
+
+        if (FieldEventClassifier.Classify(node, item, MeasuredAt(item, receivedAt)) is { } signal)
+        {
+            _alerts.Post(signal);
+        }
     }
 
     // ---- status, link, raw, join ----
@@ -382,6 +402,11 @@ public sealed class GatewayIngress : IMqttMessageHandler
             case UsmsValues.Online:
                 _health.OnGatewayState(gw, true);
                 _health.OnGatewayStatus(gw, status);
+                if (status.RegistryRevision is { } revision)
+                {
+                    _registry.OnReportedRevision(gw, revision, receivedAt);
+                }
+
                 break;
 
             case UsmsValues.Offline:
@@ -413,19 +438,26 @@ public sealed class GatewayIngress : IMqttMessageHandler
         var counter = IngressOutcome.Raw(raw.Reason);
         _counters.Increment(counter);
 
-        // Lưu bền gói lạ là việc của dịch vụ lưu trữ (bảng "gói lạ"), chưa có; bây giờ chỉ đếm và cảnh báo có giãn cách.
+        _rawPackets.Enqueue(new RawPacket
+        {
+            ReceivedAt = receivedAt.UtcDateTime,
+            LineId = gw,
+            Node = raw.Node,
+            CodeTable = raw.CodeTable,
+            Reason = counter["raw:".Length..],
+            Bytes = raw.Bytes is { Length: > MaxStoredRawBytes } large ? large[..MaxStoredRawBytes] : raw.Bytes ?? []
+        });
         WarnThrottled(receivedAt, $"raw:{gw}:{raw.Node}:{counter}",
-            "[Ingress] L{Line}: raw bytes from node {Node}, reason {Reason}, {Length} bytes (not stored yet)",
+            "[Ingress] L{Line}: raw bytes from node {Node}, reason {Reason}, {Length} bytes",
             gw, raw.Node, counter["raw:".Length..], raw.Bytes?.Length ?? 0);
     }
 
-    private void HandleJoin(int gw, UsmsJoinMessage join)
+    private void HandleJoin(int gw, UsmsJoinMessage join, DateTimeOffset receivedAt)
     {
         _counters.Increment(IngressOutcome.Join);
-
-        // Danh sách đã duyệt và xử lý join là bước B9; Node chưa gắn vẫn gia nhập qua cây ts/ cũ cho tới lúc đó.
         _logger.LogInformation("[Ingress] L{Line}: join request pi_uid={PiUid} nh_uid={NhUid} reason={Reason} ip={Ip} hello={Hello}",
             gw, Truncate(join.PiUid, MaxLoggedText), Truncate(join.NhUid, MaxLoggedText), join.Reason, Truncate(join.Ip, MaxLoggedText), join.HelloCount);
+        _registry.OnJoin(gw, join, receivedAt);
     }
 
     // ---- loại bỏ và cảnh báo ----

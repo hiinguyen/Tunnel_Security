@@ -17,17 +17,18 @@ public class CommandServiceTests
 {
     private readonly FakeMqttPublisher _publisher = new();
     private readonly FakeHealth _health = new();
+    private readonly FakeCommandJournal _journal = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 21, 8, 0, 0, TimeSpan.Zero));
     private readonly CommandService _service;
 
     public CommandServiceTests() => _service = Create(new GatewayOptions());
 
     private CommandService Create(GatewayOptions options) => new(
-        _publisher, _health, Options.Create(options), Options.Create(new StationOptions { Id = "ST-01" }), _time,
+        _publisher, _health, _journal, Options.Create(options), Options.Create(new StationOptions { Id = "ST-01" }), _time,
         NullLogger<CommandService>.Instance);
 
     private static UsmsCommandStateMessage State(Guid id, string st, bool late = false, string? reason = null, int? code = null,
-        JsonNode? result = null) => new() { Id = id, State = st, Late = late, Reason = reason, Code = code, Result = result, Gateway = 1 };
+        JsonNode? result = null, int? attempts = null) => new() { Id = id, State = st, Attempts = attempts, Late = late, Reason = reason, Code = code, Result = result, Gateway = 1 };
 
     private static UsmsCommandMessage ReadCommand(PublishedMessage message) =>
         JsonSerializer.Deserialize<UsmsCommandMessage>(message.Payload, UsmsJson.Options)!;
@@ -168,14 +169,16 @@ public class CommandServiceTests
     [InlineData("FAILED", CommandStage.NotExecuted)]
     [InlineData("REJECTED", CommandStage.NotExecuted)]
     [InlineData("UNREACHABLE", CommandStage.NotExecuted)]
-    [InlineData("EXPIRED", CommandStage.NotExecuted)]
+    [InlineData("EXPIRED", CommandStage.NotExecuted, 0)]
+    [InlineData("EXPIRED", CommandStage.Unknown, 1)]
+    [InlineData("EXPIRED", CommandStage.Unknown)]
     [InlineData("TIMEOUT", CommandStage.Unknown)]
     [InlineData("INTERRUPTED", CommandStage.Unknown)]
-    public async Task Gateway_final_state_maps_to_one_of_three_outcomes(string st, CommandStage expected)
+    public async Task Gateway_final_state_maps_to_one_of_three_outcomes(string st, CommandStage expected, int? attempts = null)
     {
         var ticket = await _service.SendAsync(1, 3, "node.reset", UsmsValues.KindCommand, null, CancellationToken.None);
 
-        _service.OnCommandState(1, State(ticket.Id, st, reason: "SOME_REASON", code: 7));
+        _service.OnCommandState(1, State(ticket.Id, st, reason: "SOME_REASON", code: 7, attempts: attempts));
 
         var snapshot = await ticket.Completion;
         Assert.Equal(expected, snapshot.Stage);
@@ -283,9 +286,45 @@ public class CommandServiceTests
     }
 
     [Fact]
-    public void Unknown_id_is_not_found()
+    public async Task Commands_pruned_from_memory_are_still_found_in_the_journal()
+    {
+        var ticket = await _service.SendAsync(1, 3, "node.reset", UsmsValues.KindCommand, null, CancellationToken.None);
+        _service.OnCommandState(1, State(ticket.Id, "DONE"));
+        _time.Advance(TimeSpan.FromDays(1));
+
+        Assert.Null(_service.Get(ticket.Id));
+        Assert.Equal(CommandStage.Succeeded, (await _service.FindAsync(ticket.Id, CancellationToken.None))!.Stage);
+    }
+
+    [Fact]
+    public async Task Command_is_stored_before_it_is_published()
+    {
+        var publishedWhenStored = -1;
+        _journal.OnCreate = () => publishedWhenStored = _publisher.Messages.Count;
+
+        await _service.SendAsync(1, 3, "node.reset", UsmsValues.KindCommand, null, CancellationToken.None);
+
+        Assert.Equal(0, publishedWhenStored);
+        Assert.Single(_publisher.Messages);
+    }
+
+    [Fact]
+    public async Task Command_that_cannot_be_stored_is_not_published()
+    {
+        _journal.FailWith = new InvalidOperationException("database down");
+
+        var ticket = await _service.SendAsync(1, 3, "node.reset", UsmsValues.KindCommand, null, CancellationToken.None);
+
+        var snapshot = await ticket.Completion;
+        Assert.Equal((CommandStage.NotExecuted, CommandService.ReasonStoreUnavailable), (snapshot.Stage, snapshot.Reason));
+        Assert.Empty(_publisher.Messages);
+    }
+
+    [Fact]
+    public async Task Unknown_id_is_not_found()
     {
         Assert.Null(_service.Get(Guid.NewGuid()));
+        Assert.Null(await _service.FindAsync(Guid.NewGuid(), CancellationToken.None));
     }
 
     [Fact]
