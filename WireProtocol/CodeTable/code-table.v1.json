@@ -1,0 +1,28 @@
+{
+  "ct": 1,
+  "published": "2026-12-21",
+  "note": "Bang ma tam dung tu ma hien co (SensorFrameDecoder, SensorTypeByte, ActuatorTypeByte, NodeCommand). Bang that do doi nhung cap (Phu luc D #11).",
+  "quantities": [
+    { "c": 1, "tlv": 1, "name": "light", "unit": "lx", "decode": "f32le@0", "prio": "normal" },
+    { "c": 2, "tlv": 2, "name": "water", "unit": "m", "decode": "f32le@0", "prio": "normal" },
+    { "c": 3, "tlv": 3, "name": "temp", "unit": "C", "decode": "f32le@0", "prio": "normal" },
+    { "c": 4, "tlv": 3, "name": "hum", "unit": "%", "decode": "f32le@4", "prio": "normal" },
+    { "c": 5, "tlv": 4, "name": "radar", "unit": "obj", "decode": "radar.count", "prio": "normal" }
+  ],
+  "states": [
+    { "tlv": 0, "blk": "pi", "name": "heartbeat", "decode": "gsan.heartbeat" }
+  ],
+  "events": [
+    { "code": 2101, "name": "intrusion", "from": "radar.in_zone", "prio": "urgent" }
+  ],
+  "commands": [
+    { "op": "node.reset", "blk": "nh", "kind": "cmd", "gsan": 165 },
+    { "op": "node.control", "blk": "nh", "kind": "cmd", "gsan": 166 },
+    { "op": "config.read", "blk": "nh", "kind": "cmd", "gsan": 162 },
+    { "op": "config.write", "blk": "nh", "kind": "cfg", "gsan": 163 }
+  ],
+  "params": [
+    { "code": 10, "name": "sample_interval_ms", "blk": "nh", "min": 100, "max": 3600000, "rw": true },
+    { "code": 11, "name": "node_type", "blk": "nh", "min": 0, "max": 255, "rw": true }
+  ]
+}

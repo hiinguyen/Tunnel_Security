@@ -127,13 +127,22 @@ namespace Station.Services
         public event EventHandler<SensorTickEventArgs>? SensorTick;
         public event EventHandler<AlertGeneratedEventArgs>? AlertGenerated;
         public event EventHandler? TopologyLoaded;
+        public event EventHandler? AlertsUpdated;
+        public bool IsConnected => true;
+#pragma warning disable CS0067 // Thiết bị giả lập luôn online.
+        public event EventHandler? DeviceStatusChanged;
+#pragma warning restore CS0067
         public event EventHandler<JoinRequestNotification>? NewJoinRequest;
 
         // ── Public state ───────────────────────────────────────────────
         public IReadOnlyList<SimulatedSensor> Sensors { get; }
-        public IReadOnlyList<SimulatedCamera> Cameras { get; }
-        public IReadOnlyList<TunnelLine> Lines { get; }
-        public IReadOnlyList<TunnelNode> Nodes { get; }
+        // Thay cả danh sách khi thêm thiết bị (không sửa tại chỗ) vì timer đọc chúng từ thread khác.
+        public IReadOnlyList<SimulatedCamera> Cameras => _cameras;
+        public IReadOnlyList<TunnelLine> Lines => _lines;
+        public IReadOnlyList<TunnelNode> Nodes => _nodes;
+        private volatile List<SimulatedCamera> _cameras;
+        private volatile List<TunnelLine> _lines;
+        private volatile List<TunnelNode> _nodes;
         public ObservableCollection<Alert> ActiveAlerts { get; } = new();
         public ObservableCollection<Alert> AlertHistory { get; } = new();
 
@@ -141,6 +150,10 @@ namespace Station.Services
         private readonly Random _rng = new();
         private readonly Timer _sensorTimer;
         private readonly Timer _alertTimer;
+
+        // Danh sách cảnh báo được giao diện đọc trên UI thread nên cũng chỉ được sửa ở đó.
+        private readonly Microsoft.UI.Dispatching.DispatcherQueue? _dispatcher =
+            Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
 
         // Per-sensor cooldown so we don't spam alerts
         private readonly Dictionary<string, DateTimeOffset> _alertCooldowns = new();
@@ -154,9 +167,9 @@ namespace Station.Services
         private MockDataService()
         {
             Sensors = BuildSensors();
-            Cameras = BuildCameras();
-            Lines = BuildLines();
-            Nodes = Lines.SelectMany(l => l.Nodes).ToList();
+            _cameras = BuildCameras();
+            _lines = BuildLines().ToList();
+            _nodes = _lines.SelectMany(l => l.Nodes).ToList();
 
             // Sensor tick: every 1s — updates readings & fires SensorTick
             _sensorTimer = new Timer(1000);
@@ -191,6 +204,63 @@ namespace Station.Services
 
         public Task<bool> RejectJoinRequestAsync(int requestId, string? reason = null)
             => Task.FromResult(false);
+
+        private const string PiLineId = "LINE-PI";
+        private const string PiLineName = "Thiết bị Raspberry Pi";
+
+        // Clip tự động chạy trên BackendV2; chế độ mock không có backend.
+        public IClipCaptureClient? ClipCapture => null;
+
+        // Không có backend: Station đọc thẳng HTTP preview của Pi (camera_publisher.py --no-publish).
+        public Task<PiCameraRegistrationResult> RegisterPiCameraAsync(
+            PiCameraRegistration registration, System.Threading.CancellationToken cancellationToken = default)
+        {
+            if (_cameras.Any(c => c.CameraId == registration.CameraId))
+                throw new InvalidOperationException($"Camera {registration.CameraId} đã tồn tại.");
+
+            var node = new TunnelNode
+            {
+                NodeId = registration.NodeId,
+                NodeName = registration.DeviceName,
+                LineId = PiLineId,
+                LineName = PiLineName
+            };
+            var camera = new SimulatedCamera
+            {
+                CameraId = registration.CameraId,
+                CameraName = PiCameraSetup.CameraNameFor(registration.DeviceName),
+                Location = registration.DeviceName,
+                NodeId = node.NodeId,
+                NodeName = node.NodeName,
+                LineId = PiLineId,
+                LineName = PiLineName,
+                StreamUrl = PiCameraSetup.PreviewStreamUrl(registration.IpAddress),
+                Description = $"Raspberry Pi {registration.IpAddress}",
+                Protocol = 1, // HTTP
+                Resolution = PiCameraSetup.Resolution,
+                Fps = PiCameraSetup.Fps,
+                Codec = "MJPEG",
+                IsOnline = true
+            };
+
+            var piLine = _lines.FirstOrDefault(l => l.LineId == PiLineId);
+            var lines = _lines.Where(l => l.LineId != PiLineId).ToList();
+            lines.Add(new TunnelLine
+            {
+                LineId = PiLineId,
+                LineName = PiLineName,
+                Nodes = (piLine?.Nodes ?? new List<TunnelNode>()).Append(node).ToList()
+            });
+
+            // Node/line before camera: a timer thread reading between the writes never sees a
+            // camera whose node is missing.
+            _nodes = lines.SelectMany(l => l.Nodes).ToList();
+            _lines = lines;
+            _cameras = _cameras.Append(camera).ToList();
+
+            TopologyLoaded?.Invoke(this, EventArgs.Empty);
+            return Task.FromResult(new PiCameraRegistrationResult(camera, PiCameraSetup.PreviewOnlyCommand()));
+        }
 
         // ══════════════════════════════════════════════════════════════
         //  Sensor tick — random walk all sensor values
@@ -251,7 +321,7 @@ namespace Station.Services
         {
             // Only evaluate real threshold-based alerts
             // Auto-generated random alerts have been disabled
-            EvaluateSensorAlerts();
+            RunOnUi(EvaluateSensorAlerts);
             // MaybeFireCameraAlert();       // DISABLED - was generating fake camera alerts
             // MaybeFireRandomSensorAlert(); // DISABLED - was generating fake sensor alerts
         }
@@ -261,7 +331,13 @@ namespace Station.Services
             foreach (var sensor in Sensors)
             {
                 if (!sensor.IsOnline) continue;
-                if (sensor.CurrentLevel == SensorAlertLevel.Normal) continue;
+                if (sensor.CurrentLevel == SensorAlertLevel.Normal)
+                {
+                    if (LocalAlerts.Resolve(ActiveAlerts, a => a.SensorId == sensor.SensorId)) RaiseAlertsUpdated();
+                    continue;
+                }
+
+                if (LocalAlerts.HasOpenAlert(ActiveAlerts, sensor.SensorId, sensor.CurrentAlertSeverity)) continue;
 
                 // Check cooldown
                 string key = $"sensor:{sensor.SensorId}";
@@ -272,6 +348,7 @@ namespace Station.Services
                 RegisterAlert(alert);
                 _alertCooldowns[key] = DateTimeOffset.Now;
                 AlertGenerated?.Invoke(this, new AlertGeneratedEventArgs { Alert = alert });
+                RaiseAlertsUpdated();
             }
         }
 
@@ -380,20 +457,26 @@ namespace Station.Services
         //  Public helpers
         // ══════════════════════════════════════════════════════════════
 
-        public void AcknowledgeAlert(Alert alert, string by = "Operator")
+        public Task AcknowledgeAlertAsync(string alertId, System.Threading.CancellationToken cancellationToken = default)
         {
-            alert.State = AlertState.Acknowledged;
-            alert.AcknowledgedAt = DateTimeOffset.Now;
-            alert.AcknowledgedBy = by;
-            ActiveAlerts.Remove(alert);
+            if (LocalAlerts.Acknowledge(ActiveAlerts, alertId)) RaiseAlertsUpdated();
+            return Task.CompletedTask;
         }
 
-        public void ResolveAlert(Alert alert, string by = "Operator")
+        public Task ResolveAlertAsync(string alertId, System.Threading.CancellationToken cancellationToken = default)
         {
-            alert.State = AlertState.Resolved;
-            alert.ResolvedAt = DateTimeOffset.Now;
-            alert.ResolvedBy = by;
-            ActiveAlerts.Remove(alert);
+            if (LocalAlerts.Resolve(ActiveAlerts, a => a.Id == alertId)) RaiseAlertsUpdated();
+            return Task.CompletedTask;
+        }
+
+        public Task RefreshAlertsAsync(System.Threading.CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        private void RaiseAlertsUpdated() => AlertsUpdated?.Invoke(this, EventArgs.Empty);
+
+        private void RunOnUi(Action action)
+        {
+            if (_dispatcher == null || _dispatcher.HasThreadAccess) action();
+            else _dispatcher.TryEnqueue(() => action());
         }
 
         /// Inject a fault into a sensor to force a critical alert (for demo/testing)
@@ -431,8 +514,12 @@ namespace Station.Services
                 NodeName = nodeName,
                 CreatedAt = DateTimeOffset.Now
             };
-            RegisterAlert(alert);
-            AlertGenerated?.Invoke(this, new AlertGeneratedEventArgs { Alert = alert });
+            RunOnUi(() =>
+            {
+                RegisterAlert(alert);
+                AlertGenerated?.Invoke(this, new AlertGeneratedEventArgs { Alert = alert });
+                RaiseAlertsUpdated();
+            });
         }
 
         /// Update simulation parameters for a sensor at runtime

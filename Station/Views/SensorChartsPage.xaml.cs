@@ -24,8 +24,10 @@ using Station.Services;
 
 namespace Station.Views;
 
-public sealed partial class SensorChartsPage : Page
+public sealed partial class SensorChartsPage : Page, IDisposable
 {
+    private bool _isDisposed;
+
     private readonly IDataService _dataService = DataServiceLocator.Current;
     private readonly Dictionary<string, SensorChartState> _sensorStates = new();
     private readonly Dictionary<string, ObservableCollection<double>> _chartHistories = new();
@@ -156,19 +158,34 @@ public sealed partial class SensorChartsPage : Page
         RebuildSensorList();
     }
 
-    private void OnUnloaded(object sender, RoutedEventArgs e)
+    private void OnUnloaded(object sender, RoutedEventArgs e) => Dispose();
+
+    /// <summary>
+    /// Stops the render timer and drops the data-service subscriptions. Called from
+    /// <c>Unloaded</c> and by <c>MainWindow</c> when the hosting window closes, because WinUI
+    /// does not raise <c>Unloaded</c> for a closed Window. Safe to call more than once.
+    /// </summary>
+    public void Dispose()
     {
+        if (_isDisposed) return;
+        _isDisposed = true;
+
         _dataService.TopologyLoaded -= OnTopologyLoaded;
         _dataService.SensorTick -= OnSensorTick;
 
         _renderTimer?.Stop();
+        if (_renderTimer != null) _renderTimer.Tick -= OnRenderTick;
         _renderTimer = null;
     }
 
     private void OnTopologyLoaded(object? sender, EventArgs e)
     {
+        if (_isDisposed) return;
+
         DispatcherQueue.TryEnqueue(() =>
         {
+            if (_isDisposed) return;
+
             if (!_slotsInitialized && _dataService.Sensors.Count > 0)
             {
                 _slotsInitialized = true;
@@ -181,6 +198,8 @@ public sealed partial class SensorChartsPage : Page
 
     private void OnSensorTick(object? sender, SensorTickEventArgs e)
     {
+        if (_isDisposed) return;
+
         if (DispatcherQueue.HasThreadAccess)
         {
             try { ProcessSensorTick(e); }
@@ -190,6 +209,7 @@ public sealed partial class SensorChartsPage : Page
         {
             DispatcherQueue.TryEnqueue(() =>
             {
+                if (_isDisposed) return;
                 try { ProcessSensorTick(e); }
                 catch (Exception ex) { Debug.WriteLine($"[SensorChartsPage] Tick error: {ex.Message}"); }
             });
@@ -200,6 +220,8 @@ public sealed partial class SensorChartsPage : Page
 
     private void OnRenderTick(object? sender, object e)
     {
+        if (_isDisposed) return;
+
         foreach (var state in _sensorStates.Values)
         {
             state.ChartValues.Add(state.LastValue);

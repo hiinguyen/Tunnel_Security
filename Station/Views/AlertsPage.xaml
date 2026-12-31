@@ -76,6 +76,13 @@
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel Padding="24,16,24,24" Spacing="16">
 
+                <InfoBar IsOpen="{x:Bind ViewModel.HasError, Mode=TwoWay}"
+                         Visibility="{x:Bind ViewModel.HasError, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
+                         Severity="Error"
+                         Title="{x:Bind ViewModel.ErrorTitle, Mode=OneWay}"
+                         Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
+                         IsClosable="True" CornerRadius="8"/>
+
                 <!-- SEVERITY SUMMARY: one strip, each cell carries a geometric marker -->
                 <Border Background="{ThemeResource DkSurfaceBrush}"
                         BorderBrush="{ThemeResource DkBorderBrush}"

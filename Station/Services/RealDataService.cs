@@ -44,6 +44,9 @@ public class RealDataService : IDataService, IAsyncDisposable
     public event EventHandler<SensorTickEventArgs>? SensorTick;
     public event EventHandler<AlertGeneratedEventArgs>? AlertGenerated;
     public event EventHandler? TopologyLoaded;
+    public event EventHandler? AlertsUpdated;
+    public bool IsConnected => _signalRClient.IsConnected;
+    public event EventHandler? DeviceStatusChanged;
     public event EventHandler<JoinRequestNotification>? NewJoinRequest;
 
     public RealDataService()
@@ -421,6 +424,15 @@ public class RealDataService : IDataService, IAsyncDisposable
     public Task<IReadOnlyList<JoinRequestNotification>> GetPendingJoinRequestsAsync()
         => _signalRClient.GetPendingJoinRequestsAsync();
 
+    // Backend v1 không còn được DataServiceLocator dùng; thiết bị Pi chỉ đăng ký qua BackendV2.
+    public Task<PiCameraRegistrationResult> RegisterPiCameraAsync(
+        PiCameraRegistration registration, System.Threading.CancellationToken cancellationToken = default)
+        => Task.FromException<PiCameraRegistrationResult>(
+            new NotSupportedException("Backend v1 không hỗ trợ đăng ký thiết bị Pi - dùng DATA_SOURCE=api (BackendV2)."));
+
+    // Clip tự động chỉ có trên BackendV2.
+    public IClipCaptureClient? ClipCapture => null;
+
     private void OnSensorUpdated(object? sender, ApiSensorUpdate update)
     {
         if (!_sensorMap.TryGetValue(update.Id, out var sensor))
@@ -472,7 +484,25 @@ public class RealDataService : IDataService, IAsyncDisposable
         {
             foreach (var s in _sensors) s.IsOnline = false;
         }
+
+        _dispatcherQueue?.TryEnqueue(() => DeviceStatusChanged?.Invoke(this, EventArgs.Empty));
     }
+
+    // Backend v1 không lưu trạng thái cảnh báo: chỉ đổi trên Station.
+    public System.Threading.Tasks.Task AcknowledgeAlertAsync(string alertId, System.Threading.CancellationToken cancellationToken = default)
+    {
+        if (LocalAlerts.Acknowledge(ActiveAlerts, alertId)) AlertsUpdated?.Invoke(this, EventArgs.Empty);
+        return System.Threading.Tasks.Task.CompletedTask;
+    }
+
+    public System.Threading.Tasks.Task ResolveAlertAsync(string alertId, System.Threading.CancellationToken cancellationToken = default)
+    {
+        if (LocalAlerts.Resolve(ActiveAlerts, a => a.Id == alertId)) AlertsUpdated?.Invoke(this, EventArgs.Empty);
+        return System.Threading.Tasks.Task.CompletedTask;
+    }
+
+    public System.Threading.Tasks.Task RefreshAlertsAsync(System.Threading.CancellationToken cancellationToken = default) =>
+        System.Threading.Tasks.Task.CompletedTask;
 
     private void TryGenerateAlert(SimulatedSensor sensor)
     {
@@ -499,10 +529,12 @@ public class RealDataService : IDataService, IAsyncDisposable
         {
             _dispatcherQueue.TryEnqueue(() =>
             {
+                if (LocalAlerts.HasOpenAlert(ActiveAlerts, sensor.SensorId, severity)) return;
                 ActiveAlerts.Insert(0, alert);
                 AlertHistory.Insert(0, alert);
                 if (ActiveAlerts.Count > 100) ActiveAlerts.RemoveAt(ActiveAlerts.Count - 1);
                 AlertGenerated?.Invoke(this, new AlertGeneratedEventArgs { Alert = alert });
+                AlertsUpdated?.Invoke(this, EventArgs.Empty);
             });
         }
     }

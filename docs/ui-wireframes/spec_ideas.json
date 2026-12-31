@@ -1,0 +1,1076 @@
+[
+  {
+    "code": "D1",
+    "group": "Dashboard và bố cục cửa sổ",
+    "title": "Sơ đồ tuyến kiểu tàu điện",
+    "window": "Màn hình 1",
+    "intro": [
+      "Thay bản đồ địa lý bằng sơ đồ đơn giản hóa: mỗi tuyến là một đường thẳng, node cách đều theo thứ tự. Cách này giống sơ đồ SCADA của ngành cấp thoát nước và điện."
+    ],
+    "figure": {
+      "img": "D1_metro.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Chuyển Bản đồ / Sơ đồ",
+          "shows": "Hai nút: Bản đồ địa lý và Sơ đồ tuyến.",
+          "purpose": "Người trực chọn cách xem hợp với việc đang làm. Sơ đồ là mặc định khi trực ca, bản đồ dùng khi cần chỉ đường cho đội hiện trường."
+        },
+        {
+          "n": 2,
+          "name": "Trục Trạm Trung Tâm",
+          "shows": "Một cột dọc đại diện Trạm Trung Tâm, mọi tuyến xuất phát từ đây.",
+          "purpose": "Giữ đúng quan hệ cấu trúc (mọi tuyến về trạm) mà không cần tọa độ thật."
+        },
+        {
+          "n": 3,
+          "name": "Một tuyến là một đường thẳng",
+          "shows": "Các node xếp đúng thứ tự dọc tuyến, cách đều nhau, mã node ghi bên dưới.",
+          "purpose": "Đọc tuyến như đọc sơ đồ tàu điện: biết node nào nằm trước, nằm sau, để đoán hướng nước chảy hoặc hướng di chuyển của người xâm nhập."
+        },
+        {
+          "n": 4,
+          "name": "Node có sự cố",
+          "shows": "Marker phóng to, hình tam giác đỏ, có nhãn sự cố ngắn bên cạnh.",
+          "purpose": "Node lỗi to hơn hẳn node bình thường nên nổi lên ngay cả khi nhìn ngoại vi."
+        },
+        {
+          "n": 5,
+          "name": "Tóm tắt từng tuyến",
+          "shows": "Mỗi tuyến một ô: số node theo trạng thái và mức xấu nhất của tuyến.",
+          "purpose": "Trả lời câu hỏi tuyến nào đang có chuyện trước khi đọc từng node."
+        },
+        {
+          "n": 6,
+          "name": "Chú giải",
+          "shows": "Năm hình mức độ và giờ cập nhật dữ liệu cuối.",
+          "purpose": "Không bắt người trực phải nhớ quy ước."
+        }
+      ],
+      "caption": "Hình D1. Bốn tuyến vẽ thành bốn đường thẳng, node lỗi được phóng to"
+    },
+    "pros": [
+      "Không có node chồng lên nhau như bản đồ thật ở chỗ nhiều hố ga gần nhau.",
+      "Thứ tự node trên tuyến rõ ràng, giúp đoán hướng lan của nước hoặc người xâm nhập.",
+      "Vẽ nhẹ, không cần tải bản đồ nền."
+    ],
+    "cons": [
+      "Mất thông tin vị trí thật, khó chỉ đường cho đội hiện trường.",
+      "Tuyến có nhánh rẽ cần thêm quy tắc vẽ."
+    ],
+    "fit": "Chọn làm chế độ mặc định khi trực ca, giữ bản đồ địa lý làm chế độ phụ."
+  },
+  {
+    "code": "D2",
+    "group": "Dashboard và bố cục cửa sổ",
+    "title": "Bản đồ kèm dải sự cố",
+    "window": "Màn hình 1",
+    "intro": [
+      "Giữ bản đồ nhưng thêm một dải hẹp bên trái liệt kê các sự cố đang mở. Hợp với trạm chỉ có hai màn hình."
+    ],
+    "figure": {
+      "img": "D2_incident_rail.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Dải sự cố bên trái",
+          "shows": "Các sự cố chưa đóng, xếp theo mức rồi theo thời gian. Mỗi thẻ là một sự cố.",
+          "purpose": "Hàng đợi việc luôn nằm cạnh bản đồ, không phải mở trang khác chỉ để biết còn bao nhiêu việc."
+        },
+        {
+          "n": 2,
+          "name": "Thẻ sự cố",
+          "shows": "Thẻ gồm hình mức, tên sự cố, node, thời gian, nút Xác nhận ngay trên thẻ.",
+          "purpose": "Xác nhận nhanh không cần rời Dashboard. Bấm vào thẻ thì bản đồ bay tới node."
+        },
+        {
+          "n": 3,
+          "name": "Bản đồ",
+          "shows": "Bản đồ tuyến như phương án gốc.",
+          "purpose": "Bức tranh không gian vẫn giữ nguyên."
+        },
+        {
+          "n": 4,
+          "name": "Đường nối thẻ với node",
+          "shows": "Khi rê chuột lên thẻ, một đường mảnh nối thẻ với marker trên bản đồ.",
+          "purpose": "Liên kết danh sách và không gian bằng mắt, không bắt người trực đọc mã node."
+        },
+        {
+          "n": 5,
+          "name": "Thu gọn dải",
+          "shows": "Nút thu dải thành cột hẹp chỉ còn hình mức độ.",
+          "purpose": "Khi không có sự cố, trả lại chỗ cho bản đồ."
+        }
+      ],
+      "caption": "Hình D2. Dải sự cố bên trái, bản đồ bên phải, đường nối hiện khi rê chuột"
+    },
+    "pros": [
+      "Thấy hàng đợi và không gian cùng lúc.",
+      "Xác nhận nhanh không cần mở trang Cảnh báo.",
+      "Ít thay đổi so với thiết kế gốc nên dễ triển khai."
+    ],
+    "cons": [
+      "Lấy mất khoảng một phần tư diện tích bản đồ.",
+      "Trùng một phần chức năng với trang Cảnh báo, cần giữ hai nơi nhất quán."
+    ],
+    "fit": "Chọn khi phòng điều hành chỉ có hai màn hình hoặc một người trực kiêm nhiều việc."
+  },
+  {
+    "code": "D3",
+    "group": "Dashboard và bố cục cửa sổ",
+    "title": "Lưới ô node",
+    "window": "Màn hình 1",
+    "intro": [
+      "Mỗi node là một ô, gom theo tuyến, không có bản đồ. Giống bảng trạng thái máy chủ trong trung tâm dữ liệu."
+    ],
+    "figure": {
+      "img": "D3_tile_wall.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Thanh sắp xếp",
+          "shows": "Sắp theo: Tuyến, Mức độ, Mã node. Lọc: Chỉ node có vấn đề.",
+          "purpose": "Sắp theo mức độ thì mọi node lỗi dồn lên góc trên trái, nơi mắt nhìn trước tiên."
+        },
+        {
+          "n": 2,
+          "name": "Nhóm theo tuyến",
+          "shows": "Mỗi tuyến là một khung, trong có một ô cho từng node.",
+          "purpose": "Người trực vẫn biết node thuộc tuyến nào mà không cần bản đồ."
+        },
+        {
+          "n": 3,
+          "name": "Ô node nghiêm trọng",
+          "shows": "Viền đậm, nền cam, tam giác đỏ, giá trị chữ đậm.",
+          "purpose": "Một ô lỗi giữa 39 ô bình thường nổi lên như một điểm sáng."
+        },
+        {
+          "n": 4,
+          "name": "Ô node bình thường",
+          "shows": "Chữ xám, viền mảnh.",
+          "purpose": "Node khỏe lùi xuống nền để không tranh sự chú ý."
+        },
+        {
+          "n": 5,
+          "name": "Ô node mất kết nối",
+          "shows": "Viền nét đứt, vòng rỗng, giá trị thay bằng --, ghi giờ mất kết nối.",
+          "purpose": "Không hiện số cũ để khỏi bị tưởng là số đo mới."
+        }
+      ],
+      "caption": "Hình D3. 40 node thành 40 ô, ô lỗi nổi lên nhờ viền, nền và hình"
+    },
+    "pros": [
+      "Mật độ cao nhất: 40 node đọc được trong một màn hình, kèm giá trị chính.",
+      "Sắp theo mức độ là gom mọi node lỗi về một chỗ.",
+      "Không phụ thuộc bản đồ nền."
+    ],
+    "cons": [
+      "Không còn quan hệ không gian.",
+      "Khi số node lên vài trăm, ô phải nhỏ lại, cần thêm chế độ thu gọn."
+    ],
+    "fit": "Chọn cho ứng dụng Center (nhiều trạm), hoặc làm chế độ thứ ba bên cạnh bản đồ và sơ đồ."
+  },
+  {
+    "code": "D4",
+    "group": "Dashboard và bố cục cửa sổ",
+    "title": "Chế độ màn hình treo tường",
+    "window": "TV phòng điều hành",
+    "intro": [
+      "Một chế độ riêng cho TV lớn treo tường: chỉ còn vài thông tin cỡ rất lớn, nền tối, không có thao tác."
+    ],
+    "figure": {
+      "img": "D4_wall_display.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Trạng thái tổng một dòng",
+          "shows": "Một câu cỡ rất lớn: 1 SỰ CỐ NGHIÊM TRỌNG, hoặc TOÀN TRẠM BÌNH THƯỜNG.",
+          "purpose": "Đọc được từ cuối phòng điều hành, kể cả người không ngồi trước máy."
+        },
+        {
+          "n": 2,
+          "name": "Bốn cột tuyến",
+          "shows": "Mỗi tuyến một cột: tên, hình mức xấu nhất cỡ lớn, số node bình thường.",
+          "purpose": "Chỉ giữ thông tin đọc được từ xa. Chi tiết để cho màn hình làm việc."
+        },
+        {
+          "n": 3,
+          "name": "Camera sự cố",
+          "shows": "Video camera của sự cố nghiêm trọng nhất, tự đổi khi có sự cố nặng hơn.",
+          "purpose": "Mọi người trong phòng cùng thấy hiện trường mà không cần chia sẻ màn hình."
+        },
+        {
+          "n": 4,
+          "name": "Băng chữ sự kiện",
+          "shows": "Dòng chạy chậm năm sự kiện mới nhất với hình mức độ và giờ.",
+          "purpose": "Ai bước vào phòng cũng nắm được diễn biến vài phút gần nhất."
+        },
+        {
+          "n": 5,
+          "name": "Chân trạng thái hệ thống",
+          "shows": "Kết nối máy chủ, số camera hoạt động, số node đang gửi dữ liệu.",
+          "purpose": "Biết ngay khi chính hệ thống giám sát có vấn đề."
+        }
+      ],
+      "caption": "Hình D4. Câu trạng thái tổng, bốn cột tuyến, camera sự cố và băng chữ"
+    },
+    "pros": [
+      "Cả phòng cùng nắm tình hình, kể cả trưởng ca đang đi lại.",
+      "Không cần chuột, không ai vô tình bấm nhầm.",
+      "Câu trạng thái một dòng loại bỏ mọi diễn giải."
+    ],
+    "cons": [
+      "Thêm một cửa sổ cần bảo trì.",
+      "Hiển thị camera sự cố trên TV có thể cần quy định quyền xem."
+    ],
+    "fit": "Chọn khi phòng điều hành có TV hoặc màn hình ghép. Chạy song song, không thay Dashboard."
+  },
+  {
+    "code": "D5",
+    "group": "Dashboard và bố cục cửa sổ",
+    "title": "Chế độ một màn hình",
+    "window": "1 màn hình",
+    "intro": [
+      "Khi máy chỉ có một màn hình, thay việc mở nhiều cửa sổ bằng thanh điều hướng, thẻ trang và ngăn phụ."
+    ],
+    "figure": {
+      "img": "D5_single_monitor.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Thanh điều hướng dọc",
+          "shows": "Cột nút có chữ: Bản đồ, Cảnh báo, Dữ liệu, Camera, Thiết bị, Cấu hình.",
+          "purpose": "Khi chỉ có một màn hình (máy xách tay, trạm phụ), chuyển trang trong cùng cửa sổ thay vì mở cửa sổ mới."
+        },
+        {
+          "n": 2,
+          "name": "Thẻ trang đang mở",
+          "shows": "Các trang đã mở xếp thành thẻ như trình duyệt. Thẻ kéo ra được thành cửa sổ riêng.",
+          "purpose": "Một màn hình vẫn giữ được nhiều trang. Khi cắm thêm màn hình, kéo thẻ sang là thành bố cục đa màn hình."
+        },
+        {
+          "n": 3,
+          "name": "Vùng chính",
+          "shows": "Trang đang chọn, ở đây là bản đồ.",
+          "purpose": "Không gian lớn nhất dành cho việc chính."
+        },
+        {
+          "n": 4,
+          "name": "Ngăn phụ bên phải",
+          "shows": "Ngăn chia đôi: nửa trên cảnh báo mới nhất, nửa dưới camera của node đang chọn. Kéo được độ rộng.",
+          "purpose": "Thay vai trò màn hình 2 và 3 trong cùng một cửa sổ, thông tin quan trọng không bị giấu sau thẻ."
+        },
+        {
+          "n": 5,
+          "name": "Thanh trạng thái",
+          "shows": "Kết nối, số cảnh báo chưa xác nhận, giờ, người đang đăng nhập.",
+          "purpose": "Những gì phải luôn thấy đặt ở chỗ không bao giờ bị trang khác che."
+        }
+      ],
+      "caption": "Hình D5. Thanh điều hướng dọc, thẻ trang, vùng chính và ngăn phụ"
+    },
+    "pros": [
+      "Dùng được trên máy xách tay của kỹ thuật viên hoặc ở trạm phụ.",
+      "Thẻ kéo ra thành cửa sổ riêng nên chuyển sang đa màn hình không phải học lại."
+    ],
+    "cons": [
+      "Thêm một bộ khung điều hướng cần giữ đồng bộ với chế độ đa màn hình.",
+      "Ngăn phụ hẹp nên camera nhỏ."
+    ],
+    "fit": "Nên có như chế độ dự phòng, vì không phải máy nào cũng có ba màn hình."
+  },
+  {
+    "code": "A1",
+    "group": "Cảnh báo và sự cố",
+    "title": "Bảng theo bước xử lý (Kanban)",
+    "window": "Màn hình 2",
+    "intro": [
+      "Thay bảng danh sách bằng các cột theo bước xử lý. Mỗi cảnh báo là một thẻ di chuyển từ trái sang phải."
+    ],
+    "figure": {
+      "img": "A1_kanban.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Thanh lọc gọn",
+          "shows": "Khoảng thời gian, tuyến, mức độ và ô tìm kiếm trên một hàng.",
+          "purpose": "Giữ cùng bộ lọc với trang danh sách để người dùng không phải học lại."
+        },
+        {
+          "n": 2,
+          "name": "Cột theo bước",
+          "shows": "Bốn cột: Chưa xác nhận, Đã xác nhận, Đang xử lý, Đã giải quyết, kèm số thẻ. Đã đóng nằm ở trang lịch sử.",
+          "purpose": "Nhìn độ dài cột là biết việc đang ùn ở bước nào trong ca."
+        },
+        {
+          "n": 3,
+          "name": "Thẻ cảnh báo",
+          "shows": "Hình mức, tên sự cố, node, thời gian từ lúc phát sinh, người phụ trách.",
+          "purpose": "Đủ thông tin để quyết định mà không phải mở chi tiết."
+        },
+        {
+          "n": 4,
+          "name": "Thẻ quá hạn",
+          "shows": "Dòng thời gian chuyển đỏ, ghi Quá 10 phút.",
+          "purpose": "Quy định thời gian xử lý trở thành tín hiệu nhìn thấy được."
+        },
+        {
+          "n": 5,
+          "name": "Kéo sang bước kế",
+          "shows": "Kéo thả thẻ hoặc bấm nút trên thẻ để chuyển bước. Chuyển sang Đã giải quyết thì bắt buộc nhập ghi chú.",
+          "purpose": "Chuyển trạng thái trực quan mà vẫn bảo đảm có lưu vết."
+        },
+        {
+          "n": 6,
+          "name": "Ngăn chi tiết",
+          "shows": "Bấm một thẻ thì ngăn chi tiết trượt ra từ phải (camera, cảm biến, nhật ký).",
+          "purpose": "Giữ được bảng tổng mà vẫn xem sâu một sự cố."
+        }
+      ],
+      "caption": "Hình A1. Bốn cột theo bước, thẻ quá hạn đổi màu chữ"
+    },
+    "pros": [
+      "Nhìn là biết việc ùn ở bước nào.",
+      "Thời hạn xử lý thành tín hiệu nhìn thấy được.",
+      "Hợp với ca có nhiều người cùng xử lý vì thẻ ghi người phụ trách."
+    ],
+    "cons": [
+      "Kém hiệu quả khi số cảnh báo lớn (trên 50 thẻ mỗi cột).",
+      "Kéo thả không thao tác được bằng bàn phím, cần thêm phím tắt."
+    ],
+    "fit": "Chọn làm chế độ xem thứ hai cạnh danh sách, dành cho trưởng ca theo dõi tiến độ."
+  },
+  {
+    "code": "A2",
+    "group": "Cảnh báo và sự cố",
+    "title": "Gộp cảnh báo thành sự cố",
+    "window": "Màn hình 2",
+    "intro": [
+      "Hệ thống tự gộp các cảnh báo cùng node trong cùng khoảng thời gian thành một sự cố, và vẽ dòng thời gian theo từng làn cảm biến."
+    ],
+    "figure": {
+      "img": "A2_incident_group.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Danh sách sự cố gộp",
+          "shows": "Mỗi dòng là một sự cố, ghi số cảnh báo con. Mở ra thấy từng cảnh báo con.",
+          "purpose": "Một người xâm nhập có thể kích hoạt PIR, radar và camera cùng lúc. Gộp lại để người trực xử lý một việc, không phải ba."
+        },
+        {
+          "n": 2,
+          "name": "Cảnh báo con",
+          "shows": "Ba cảnh báo gốc nằm dưới sự cố, thụt vào.",
+          "purpose": "Không mất dữ liệu gốc. Xác nhận sự cố là xác nhận cả ba."
+        },
+        {
+          "n": 3,
+          "name": "Dòng thời gian theo làn cảm biến",
+          "shows": "Mỗi làn là một nguồn: PIR, Radar, Camera, Mực nước, Khí. Mỗi sự kiện là một dấu theo hình mức độ trên trục thời gian.",
+          "purpose": "Thấy thứ tự xảy ra: PIR trước, radar sau, camera xác nhận. Thứ tự này cho biết người xâm nhập đi hướng nào."
+        },
+        {
+          "n": 4,
+          "name": "Cửa sổ gộp",
+          "shows": "Khung tô nhạt bao các sự kiện đã được gộp vào sự cố đang chọn.",
+          "purpose": "Cho người trực thấy và sửa được việc gộp nếu hệ thống gộp sai."
+        },
+        {
+          "n": 5,
+          "name": "Tóm tắt và hành động",
+          "shows": "Câu tóm tắt tự sinh, ảnh camera tại thời điểm đầu tiên, nút Tách cảnh báo và Xác nhận sự cố.",
+          "purpose": "Tóm tắt giúp bàn giao và báo cáo nhanh. Nút Tách để sửa khi hai việc khác nhau bị gộp nhầm."
+        }
+      ],
+      "caption": "Hình A2. Danh sách sự cố gộp, dòng thời gian theo làn và câu tóm tắt"
+    },
+    "pros": [
+      "Giảm số việc phải xử lý khi một sự cố kích hoạt nhiều cảm biến.",
+      "Thứ tự sự kiện giúp suy ra hướng di chuyển.",
+      "Câu tóm tắt dùng thẳng cho bàn giao ca và báo cáo."
+    ],
+    "cons": [
+      "Cần quy tắc gộp ở backend và cách sửa khi gộp sai.",
+      "Câu tóm tắt tự sinh có thể sai, phải ghi rõ là tự động."
+    ],
+    "fit": "Nên làm sau khi trang Cảnh báo cơ bản ổn định. Giá trị cao nhất với cảnh báo xâm nhập."
+  },
+  {
+    "code": "A3",
+    "group": "Cảnh báo và sự cố",
+    "title": "Chế độ tập trung một sự cố",
+    "window": "Màn hình 2",
+    "intro": [
+      "Khi có sự cố nghiêm trọng, người trực bấm Xử lý để vào chế độ toàn cửa sổ chỉ dành cho sự cố đó: camera, quy trình, liên hệ, ghi chú."
+    ],
+    "figure": {
+      "img": "A3_focus_mode.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Dải sự cố",
+          "shows": "Hình tam giác, tên sự cố, node, đồng hồ đếm từ lúc phát sinh, nút Thoát chế độ.",
+          "purpose": "Toàn bộ cửa sổ dành cho một sự cố nghiêm trọng. Đồng hồ đếm nhắc thời gian đang trôi."
+        },
+        {
+          "n": 2,
+          "name": "Camera lớn",
+          "shows": "Video trực tiếp của node, kèm nút xem lại 30 giây trước.",
+          "purpose": "Bằng chứng chính, chiếm diện tích lớn nhất."
+        },
+        {
+          "n": 3,
+          "name": "Quy trình xử lý",
+          "shows": "Danh sách bước theo quy trình đã duyệt, mỗi bước có ô tick và giờ thực hiện.",
+          "purpose": "Người trực không phải nhớ quy trình lúc căng thẳng. Bước đã tick tự ghi vào nhật ký."
+        },
+        {
+          "n": 4,
+          "name": "Liên hệ nhanh",
+          "shows": "Danh bạ của tuyến: đội tuần tra, trưởng ca, công an phường, mỗi người một nút gọi.",
+          "purpose": "Đúng người, đúng số, ngay trên màn hình. Mỗi cuộc gọi tự ghi vào nhật ký."
+        },
+        {
+          "n": 5,
+          "name": "Ghi chú nhanh",
+          "shows": "Ô ghi chú và các câu mẫu (Đã liên hệ, Báo động giả, Đã đến hiện trường).",
+          "purpose": "Ghi lại trong vài giây. Câu mẫu giúp báo cáo thống nhất."
+        },
+        {
+          "n": 6,
+          "name": "Số đo liên quan",
+          "shows": "Các cảm biến của node với giá trị và xu hướng ngắn.",
+          "purpose": "Kiểm tra chéo: radar và PIR cùng báo thì khả năng báo động giả thấp."
+        }
+      ],
+      "caption": "Hình A3. Đồng hồ đếm, camera lớn, quy trình từng bước và danh bạ"
+    },
+    "pros": [
+      "Giảm sai sót lúc căng thẳng nhờ quy trình có sẵn.",
+      "Mọi thao tác tự ghi vào nhật ký, báo cáo sau sự cố gần như có sẵn.",
+      "Không phải chuyển qua lại nhiều trang."
+    ],
+    "cons": [
+      "Cần soạn quy trình cho từng loại sự cố.",
+      "Gọi điện từ ứng dụng cần tích hợp tổng đài, giai đoạn đầu có thể chỉ hiện số."
+    ],
+    "fit": "Chọn cho sự cố mức Nghiêm trọng. Mức thấp hơn vẫn dùng trang Cảnh báo bình thường."
+  },
+  {
+    "code": "S1",
+    "group": "Giám sát cảm biến",
+    "title": "Ma trận node nhân loại cảm biến",
+    "window": "Màn hình 2",
+    "intro": [
+      "Thay lưới thẻ biểu đồ bằng một bảng: hàng là node, cột là loại cảm biến, mỗi ô có đường xu hướng nhỏ và giá trị."
+    ],
+    "figure": {
+      "img": "S1_sparkline_matrix.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Tiêu đề cột theo loại",
+          "shows": "Sáu loại cảm biến kèm đơn vị.",
+          "purpose": "Cột cố định nên mắt quen vị trí: mực nước luôn ở cột thứ ba."
+        },
+        {
+          "n": 2,
+          "name": "Tên node",
+          "shows": "Mã node, cố định khi cuộn ngang.",
+          "purpose": "Luôn biết hàng đang đọc là node nào."
+        },
+        {
+          "n": 3,
+          "name": "Ô bất thường",
+          "shows": "Viền đậm, nền cam, đường xu hướng đậm, giá trị chữ đậm.",
+          "purpose": "Trong 66 ô, mắt tìm ra ô lỗi ngay. Thấy cả xu hướng chứ không chỉ một con số."
+        },
+        {
+          "n": 4,
+          "name": "Ô bình thường",
+          "shows": "Đường xu hướng xám nhạt, số xám.",
+          "purpose": "Lùi xuống nền để ô lỗi nổi lên."
+        },
+        {
+          "n": 5,
+          "name": "Ô không có cảm biến",
+          "shows": "Ô nét đứt ghi Không lắp.",
+          "purpose": "Phân biệt node không có cảm biến với cảm biến mất kết nối."
+        },
+        {
+          "n": 6,
+          "name": "Hàng có sự cố",
+          "shows": "Cả hàng DC-05 có hai ô bất thường cùng lúc.",
+          "purpose": "Đọc theo hàng để thấy nhiều cảm biến cùng node báo cùng lúc, dấu hiệu sự cố thật chứ không phải cảm biến hỏng."
+        }
+      ],
+      "caption": "Hình S1. 66 ô trên một màn hình, ô bất thường nổi lên"
+    },
+    "pros": [
+      "Xem được toàn bộ cảm biến của một tuyến cùng lúc thay vì 9 thẻ.",
+      "Đọc theo hàng phát hiện sự cố nhiều cảm biến cùng node.",
+      "Đọc theo cột để so sánh cùng loại giữa các node."
+    ],
+    "cons": [
+      "Ô nhỏ nên không có đường ngưỡng, phải bấm vào để xem thẻ chi tiết.",
+      "Node có loại cảm biến lạ cần thêm cột."
+    ],
+    "fit": "Chọn làm chế độ mặc định của trang. Thẻ biểu đồ lớn mở ra khi bấm vào ô."
+  },
+  {
+    "code": "S2",
+    "group": "Giám sát cảm biến",
+    "title": "Mặt cắt dọc tuyến",
+    "window": "Màn hình 2",
+    "intro": [
+      "Vẽ mực nước của mọi hố ga trên một tuyến thành một mặt cắt, giống bản vẽ thủy lực. Thêm dải khí độc cùng trục vị trí."
+    ],
+    "figure": {
+      "img": "S2_profile.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Chọn tuyến và thời điểm",
+          "shows": "Chọn tuyến, thanh trượt thời gian để tua lại 24 giờ, nút Phát để xem diễn biến.",
+          "purpose": "Xem nước dâng lan dọc tuyến như một đoạn phim."
+        },
+        {
+          "n": 2,
+          "name": "Mặt cắt mực nước",
+          "shows": "Trục ngang là vị trí node dọc tuyến, trục đứng là mực nước. Vùng tô là nước.",
+          "purpose": "Thấy chỗ nước dâng cao nhất và hướng lan, điều mà biểu đồ từng cảm biến riêng lẻ không cho thấy."
+        },
+        {
+          "n": 3,
+          "name": "Đoạn vượt ngưỡng",
+          "shows": "Đỉnh nước tại DC-06 vượt đường ngưỡng đứt đỏ.",
+          "purpose": "Chỉ đúng hố ga cần mở cửa xả hoặc điều đội."
+        },
+        {
+          "n": 4,
+          "name": "Dải khí độc",
+          "shows": "Một dải ô theo mức khí tại từng node, cùng trục vị trí với mặt cắt.",
+          "purpose": "So sánh nước và khí trên cùng vị trí: nước dâng thường đẩy khí sang các hố ga lân cận."
+        },
+        {
+          "n": 5,
+          "name": "Đọc giá trị tại điểm",
+          "shows": "Rê chuột lên một node để thấy giá trị đúng, giờ đo, và nút mở chi tiết node.",
+          "purpose": "Biểu đồ để thấy hình dạng, con số chính xác vẫn luôn lấy được."
+        }
+      ],
+      "caption": "Hình S2. Mặt cắt mực nước, đường ngưỡng và dải khí"
+    },
+    "pros": [
+      "Thấy hướng lan của nước, điều mà biểu đồ từng cảm biến không cho thấy.",
+      "Tua lại 24 giờ như xem phim, hữu ích khi phân tích sau mưa lớn.",
+      "Gần với cách kỹ sư thoát nước suy nghĩ."
+    ],
+    "cons": [
+      "Chỉ có nghĩa với cảm biến đo theo vị trí (mực nước, khí).",
+      "Cần khoảng cách thật giữa các node."
+    ],
+    "fit": "Chọn như một thẻ phụ của trang Giám sát, hữu ích nhất vào mùa mưa."
+  },
+  {
+    "code": "C1",
+    "group": "Camera",
+    "title": "Camera ưu tiên tự động",
+    "window": "Màn hình 3",
+    "intro": [
+      "Bỏ lưới đều. Một ô lớn luôn hiện camera quan trọng nhất, các camera khác thu nhỏ bên cạnh. Không có sự cố thì ô lớn tự tuần tra."
+    ],
+    "figure": {
+      "img": "C1_auto_priority.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Ô ưu tiên lớn",
+          "shows": "Video của camera đang có sự cố nghiêm trọng nhất, chiếm hai phần ba màn hình, viền đỏ và nhãn mức.",
+          "purpose": "Không cần ai chọn: có sự cố là hình ảnh đúng chỗ tự lên ô lớn."
+        },
+        {
+          "n": 2,
+          "name": "Ghim camera",
+          "shows": "Nút ghim giữ camera ở ô lớn, kể cả khi có sự cố khác.",
+          "purpose": "Người trực đang theo dõi một người xâm nhập sẽ không bị hệ thống tự đổi hình."
+        },
+        {
+          "n": 3,
+          "name": "Cột camera nhỏ",
+          "shows": "Các camera còn lại thành ô nhỏ, xếp theo mức sự cố rồi theo tuyến.",
+          "purpose": "Vẫn giám sát toàn bộ, nhưng nhỏ hơn để không tranh với ô ưu tiên."
+        },
+        {
+          "n": 4,
+          "name": "Tuần tra tự động",
+          "shows": "Khi không có sự cố, ô lớn lần lượt hiện từng camera mỗi 20 giây. Có nút Tạm dừng.",
+          "purpose": "Thay việc người trực phải tự bấm qua từng camera trong ca đêm."
+        },
+        {
+          "n": 5,
+          "name": "Hàng đợi sự cố",
+          "shows": "Các sự cố khác đang chờ, mỗi sự cố một thẻ có ảnh nhỏ. Bấm để đưa lên ô lớn.",
+          "purpose": "Không sự cố nào bị giấu khi ô lớn đang bận."
+        }
+      ],
+      "caption": "Hình C1. Ô ưu tiên lớn, cột camera nhỏ, tuần tra và hàng đợi"
+    },
+    "pros": [
+      "Hình ảnh đúng chỗ tự xuất hiện mà không cần thao tác.",
+      "Ca đêm có tuần tra tự động.",
+      "Nút Ghim tránh việc hệ thống giành quyền điều khiển."
+    ],
+    "cons": [
+      "Nhiều sự cố cùng lúc thì chỉ một sự cố có ô lớn.",
+      "Tự đổi hình gây khó chịu nếu quy tắc ưu tiên không rõ."
+    ],
+    "fit": "Chọn cho màn hình 3 khi trạm có nhiều camera hơn số ô hiển thị được."
+  },
+  {
+    "code": "C2",
+    "group": "Camera",
+    "title": "Xem lại theo dòng thời gian sự kiện",
+    "window": "Màn hình 3",
+    "intro": [
+      "Trình xem lại có trục 24 giờ đánh dấu sẵn sự kiện, cắt đoạn trích và xem nhiều camera cùng mốc giờ."
+    ],
+    "figure": {
+      "img": "C2_playback.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Khung video",
+          "shows": "Video ghi lại tại thời điểm con trỏ trên dòng thời gian.",
+          "purpose": "Xem lại chính xác lúc sự cố."
+        },
+        {
+          "n": 2,
+          "name": "Dòng thời gian 24 giờ",
+          "shows": "Trục 24 giờ, đoạn có ghi hình tô đậm, sự kiện đánh dấu bằng hình mức độ ngay trên trục.",
+          "purpose": "Nhảy thẳng tới chỗ có sự kiện thay vì tua mò."
+        },
+        {
+          "n": 3,
+          "name": "Đánh dấu đoạn trích",
+          "shows": "Hai điểm đầu và cuối để cắt một đoạn ngắn quanh sự kiện.",
+          "purpose": "Xuất đúng đoạn cần làm bằng chứng, không phải tải cả giờ video."
+        },
+        {
+          "n": 4,
+          "name": "Điều khiển phát",
+          "shows": "Lùi 10 giây, Phát/Dừng, Tới 10 giây, từng khung hình, tốc độ, Xuất đoạn.",
+          "purpose": "Điều khiển quen thuộc như trình xem video, thêm từng khung để đọc biển số hoặc khuôn mặt."
+        },
+        {
+          "n": 5,
+          "name": "Danh sách sự kiện",
+          "shows": "Các sự kiện trong ngày của camera, mỗi dòng có hình mức, tên, giờ. Bấm để nhảy tới.",
+          "purpose": "Một cách tìm khác, bằng chữ thay vì nhìn trục."
+        },
+        {
+          "n": 6,
+          "name": "Đồng bộ nhiều camera",
+          "shows": "Thêm camera lân cận để xem cùng mốc giờ.",
+          "purpose": "Theo dấu người xâm nhập đi từ hố ga này sang hố ga khác."
+        }
+      ],
+      "caption": "Hình C2. Trục thời gian có dấu sự kiện, cắt đoạn và đồng bộ camera"
+    },
+    "pros": [
+      "Tìm đoạn video cần xem trong vài giây.",
+      "Xuất đoạn ngắn làm bằng chứng.",
+      "Theo dấu người xâm nhập qua nhiều camera."
+    ],
+    "cons": [
+      "Cần dữ liệu ghi hình liên tục và chỉ mục theo thời gian.",
+      "Đồng bộ nhiều luồng video tốn tài nguyên máy."
+    ],
+    "fit": "Nên có, vì nút Xem lại camera ở panel node hiện chưa có đích đến rõ ràng."
+  },
+  {
+    "code": "V1",
+    "group": "Thiết bị",
+    "title": "Sơ đồ kết nối thiết bị",
+    "window": "Màn hình 2",
+    "intro": [
+      "Thay bảng thiết bị bằng cây kết nối: máy chủ trạm, gateway từng tuyến, node. Đường nối thể hiện chất lượng truyền."
+    ],
+    "figure": {
+      "img": "V1_topology.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Máy chủ trạm",
+          "shows": "Một khối gốc ở trái: máy chủ trạm và trạng thái dịch vụ.",
+          "purpose": "Mọi thứ khác phụ thuộc khối này, nên đặt ở gốc cây."
+        },
+        {
+          "n": 2,
+          "name": "Gateway tuyến",
+          "shows": "Mỗi tuyến một gateway, ghi giao thức và độ trễ hoặc tỉ lệ mất gói.",
+          "purpose": "Khi cả tuyến mất kết nối, nhìn là biết lỗi ở gateway chứ không phải ở từng node."
+        },
+        {
+          "n": 3,
+          "name": "Node của gateway",
+          "shows": "Các node của gateway đang mở, mỗi node một hộp, đường nối dày mỏng theo cường độ tín hiệu.",
+          "purpose": "Thấy node nào có tín hiệu yếu trước khi nó mất hẳn."
+        },
+        {
+          "n": 4,
+          "name": "Node mất kết nối",
+          "shows": "Hộp viền nét đứt, vòng rỗng, đường nối đậm.",
+          "purpose": "Chỉ ra đúng đoạn đường truyền có vấn đề."
+        },
+        {
+          "n": 5,
+          "name": "Ngăn chi tiết thiết bị",
+          "shows": "Thông tin thiết bị đang chọn: loại, firmware, pin, RSSI, lần gửi cuối, lịch sử 7 ngày, nút Khởi động lại và Gửi lệnh kiểm tra.",
+          "purpose": "Từ sơ đồ đi thẳng tới hành động sửa chữa."
+        }
+      ],
+      "caption": "Hình V1. Cây kết nối với gateway lỗi và node mất kết nối"
+    },
+    "pros": [
+      "Phân biệt lỗi gateway (cả tuyến mất) với lỗi node đơn lẻ.",
+      "Thấy tín hiệu yếu trước khi node mất hẳn.",
+      "Hữu ích khi lắp đặt và chẩn đoán."
+    ],
+    "cons": [
+      "Cây rộng khó đọc khi có hàng trăm node, cần thu gọn theo nhánh.",
+      "Cần dữ liệu chất lượng đường truyền từ gateway."
+    ],
+    "fit": "Chọn làm thẻ thứ hai của trang Thiết bị, cạnh bảng danh sách."
+  },
+  {
+    "code": "V2",
+    "group": "Thiết bị",
+    "title": "Ma trận sức khỏe thiết bị",
+    "window": "Màn hình 2",
+    "intro": [
+      "Một bảng tập trung vào bảo trì: pin, tín hiệu, tỉ lệ hoạt động, lần gửi cuối, firmware, và việc cần làm."
+    ],
+    "figure": {
+      "img": "V2_health.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Bộ lọc nhanh",
+          "shows": "Nút: Tất cả, Cần bảo trì (7), Pin dưới 20 %, Tín hiệu yếu, Firmware cũ.",
+          "purpose": "Mỗi nút là một danh sách việc cho đội kỹ thuật."
+        },
+        {
+          "n": 2,
+          "name": "Thanh pin có số",
+          "shows": "Thanh ngang kèm phần trăm. Dưới 20 % thì thanh đậm.",
+          "purpose": "Đọc nhanh bằng độ dài, chính xác bằng số."
+        },
+        {
+          "n": 3,
+          "name": "Vạch tín hiệu",
+          "shows": "Năm vạch như điện thoại, vạch đậm là cường độ, giá trị dBm hiện khi rê chuột.",
+          "purpose": "Biểu tượng ai cũng đọc được, không cần hiểu dBm."
+        },
+        {
+          "n": 4,
+          "name": "Cột việc bảo trì",
+          "shows": "Việc cần làm được suy ra từ các chỉ số: Thay pin, Kiểm tra anten, Cập nhật firmware.",
+          "purpose": "Chuyển dữ liệu thành việc cụ thể cho đội kỹ thuật."
+        },
+        {
+          "n": 5,
+          "name": "Xuất phiếu bảo trì",
+          "shows": "Nút xuất danh sách đang lọc thành phiếu công việc in được.",
+          "purpose": "Đội đi hiện trường mang theo đúng danh sách."
+        }
+      ],
+      "caption": "Hình V2. Thanh pin, vạch tín hiệu và cột việc bảo trì"
+    },
+    "pros": [
+      "Biến dữ liệu thiết bị thành danh sách việc cụ thể.",
+      "Xuất phiếu bảo trì cho đội hiện trường.",
+      "Phát hiện sớm node sắp hỏng."
+    ],
+    "cons": [
+      "Cần quy tắc suy ra việc bảo trì.",
+      "Trùng một phần với bảng danh sách thiết bị hiện tại."
+    ],
+    "fit": "Chọn để thay bảng danh sách hiện tại, vì nó trả lời cùng câu hỏi nhưng chỉ ra việc phải làm."
+  },
+  {
+    "code": "K1",
+    "group": "Cấu hình",
+    "title": "Chỉnh ngưỡng có xem trước",
+    "window": "Màn hình 2",
+    "intro": [
+      "Màn hình chỉnh ngưỡng vẽ dữ liệu thật 7 ngày qua, cho kéo đường ngưỡng và ước tính trước số cảnh báo sẽ sinh ra."
+    ],
+    "figure": {
+      "img": "K1_threshold.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Chọn cảm biến",
+          "shows": "Danh sách loại cảm biến và node, có ô tìm kiếm. Có thể chọn một loại cho mọi node.",
+          "purpose": "Đặt ngưỡng chung cho cả loại, rồi ghi đè cho từng node đặc biệt."
+        },
+        {
+          "n": 2,
+          "name": "Biểu đồ 7 ngày, ngưỡng kéo được",
+          "shows": "Dữ liệu thật 7 ngày qua và hai đường ngưỡng (Cảnh báo, Khẩn cấp) có tay nắm để kéo lên xuống.",
+          "purpose": "Đặt ngưỡng dựa trên dữ liệu thật, không đoán."
+        },
+        {
+          "n": 3,
+          "name": "Tay nắm ngưỡng",
+          "shows": "Ô vuông ở đầu đường ngưỡng, kéo để đổi, hoặc gõ số ở ô bên phải.",
+          "purpose": "Kéo để thử nhanh, gõ số để chính xác."
+        },
+        {
+          "n": 4,
+          "name": "Ước tính ảnh hưởng",
+          "shows": "Với ngưỡng mới, 7 ngày qua sẽ sinh bao nhiêu cảnh báo, so với ngưỡng hiện tại.",
+          "purpose": "Thấy trước việc nới hay siết ngưỡng làm tăng hay giảm khối lượng việc cho người trực."
+        },
+        {
+          "n": 5,
+          "name": "Lưu có lý do",
+          "shows": "Ô lý do thay đổi bắt buộc, phạm vi áp dụng (một node hay cả loại), nút Lưu. Lịch sử thay đổi ngay bên dưới.",
+          "purpose": "Ngưỡng ảnh hưởng an toàn nên mọi thay đổi phải có lý do và người chịu trách nhiệm."
+        }
+      ],
+      "caption": "Hình K1. Biểu đồ có tay nắm ngưỡng và ô ước tính ảnh hưởng"
+    },
+    "pros": [
+      "Đặt ngưỡng dựa trên dữ liệu, không đoán.",
+      "Thấy trước hệ quả: ít báo giả hơn nhưng có bỏ lỡ sự cố thật không.",
+      "Bắt buộc lý do, có lịch sử thay đổi."
+    ],
+    "cons": [
+      "Ước tính dựa trên quá khứ, không bảo đảm cho tương lai.",
+      "Cần truy vấn dữ liệu 7 ngày đủ nhanh."
+    ],
+    "fit": "Nên làm, vì ngưỡng là cấu hình có rủi ro an toàn cao nhất của hệ thống."
+  },
+  {
+    "code": "N1",
+    "group": "Màn hình mới đề xuất",
+    "title": "Bàn giao ca",
+    "window": "Màn hình 2",
+    "intro": [
+      "Một màn hình có cấu trúc cho lúc đổi ca: tóm tắt ca, việc còn mở kèm ghi chú, danh sách kiểm tra và ký nhận hai bên."
+    ],
+    "figure": {
+      "img": "N1_handover.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Tóm tắt ca",
+          "shows": "Bốn số: cảnh báo phát sinh, đã đóng, còn mở, thời gian xác nhận trung bình.",
+          "purpose": "Người nhận ca nắm ngay ca trước bận hay yên."
+        },
+        {
+          "n": 2,
+          "name": "Việc còn mở",
+          "shows": "Các sự cố chưa đóng, mỗi dòng có ghi chú của người giao (đang chờ gì, đã gọi ai).",
+          "purpose": "Không việc nào rơi giữa hai ca. Ghi chú nói rõ bước tiếp theo."
+        },
+        {
+          "n": 3,
+          "name": "Danh sách kiểm tra bàn giao",
+          "shows": "Các mục người nhận phải tick: đã xem việc còn mở, đã xem camera, đã biết thiết bị mất kết nối, đã đọc ghi chú đặc biệt.",
+          "purpose": "Bàn giao có cấu trúc thay vì nói miệng, giảm việc sót."
+        },
+        {
+          "n": 4,
+          "name": "Ghi chú đặc biệt",
+          "shows": "Ô chữ tự do cho thông tin ngoài hệ thống (thi công, thời tiết, dặn dò).",
+          "purpose": "Những điều hệ thống không biết vẫn được truyền lại."
+        },
+        {
+          "n": 5,
+          "name": "Ký nhận hai bên",
+          "shows": "Hai ô xác nhận của người giao và người nhận. Nút Hoàn tất bàn giao chỉ bật khi đủ tick. Biên bản được lưu và in được.",
+          "purpose": "Rõ trách nhiệm từ thời điểm nào thuộc về ai."
+        }
+      ],
+      "caption": "Hình N1. Tóm tắt, việc còn mở, danh sách kiểm tra và ký nhận"
+    },
+    "pros": [
+      "Không việc nào rơi giữa hai ca.",
+      "Rõ trách nhiệm theo thời điểm.",
+      "Biên bản bàn giao có sẵn cho báo cáo."
+    ],
+    "cons": [
+      "Thêm một bước vào lúc đổi ca, cần quy định thì mới được dùng.",
+      "Cần gắn với lịch ca trực."
+    ],
+    "fit": "Nên có nếu trạm trực 24/7 với nhiều ca."
+  },
+  {
+    "code": "N2",
+    "group": "Màn hình mới đề xuất",
+    "title": "Nhật ký vận hành",
+    "window": "Màn hình 2",
+    "intro": [
+      "Một trang đọc nhật ký mọi thao tác: ai làm gì, lúc nào, với đối tượng nào, giá trị trước và sau."
+    ],
+    "figure": {
+      "img": "N2_audit_log.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Lọc nhật ký",
+          "shows": "Khoảng thời gian, người thực hiện, loại thao tác (xác nhận, đổi ngưỡng, đăng nhập, gửi lệnh), đối tượng.",
+          "purpose": "Trả lời nhanh câu hỏi: ai đã làm gì với node này hôm qua."
+        },
+        {
+          "n": 2,
+          "name": "Dòng thời gian thao tác",
+          "shows": "Mỗi dòng: giờ, người, động từ, đối tượng. Thao tác nhạy cảm có dấu riêng.",
+          "purpose": "Đọc như một câu chuyện theo thời gian, không phải bảng log thô."
+        },
+        {
+          "n": 3,
+          "name": "Thao tác nhạy cảm",
+          "shows": "Đổi ngưỡng, gửi lệnh tới thiết bị, đổi quyền: nền cam và dấu thoi.",
+          "purpose": "Thao tác ảnh hưởng an toàn được làm nổi để kiểm tra sau."
+        },
+        {
+          "n": 4,
+          "name": "Chi tiết trước và sau",
+          "shows": "Giá trị trước, giá trị sau, lý do người dùng nhập, máy thực hiện, liên kết tới đối tượng.",
+          "purpose": "Đủ bằng chứng để giải thích một thay đổi khi có sự cố."
+        },
+        {
+          "n": 5,
+          "name": "Xuất và in",
+          "shows": "Xuất nhật ký đang lọc ra CSV hoặc PDF.",
+          "purpose": "Phục vụ thanh tra và báo cáo sự cố."
+        }
+      ],
+      "caption": "Hình N2. Dòng thời gian thao tác và ngăn chi tiết trước/sau"
+    },
+    "pros": [
+      "Truy được nguyên nhân khi có sự cố do thao tác người.",
+      "Thao tác nhạy cảm được làm nổi.",
+      "Phục vụ thanh tra."
+    ],
+    "cons": [
+      "Cần backend ghi đủ và không cho sửa.",
+      "Phải phân quyền: không phải ai cũng được xem."
+    ],
+    "fit": "Nên có cho quản trị viên và trưởng ca."
+  },
+  {
+    "code": "N3",
+    "group": "Màn hình mới đề xuất",
+    "title": "Bảng lệnh nhanh (Ctrl+K)",
+    "window": "Mọi cửa sổ",
+    "intro": [
+      "Một ô tìm kiếm mở bằng Ctrl+K ở mọi cửa sổ, tìm được node, cảnh báo, camera, trang và chạy lệnh."
+    ],
+    "figure": {
+      "img": "N3_command_palette.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Lớp mờ nền",
+          "shows": "Cửa sổ phía sau bị làm tối khi mở bảng lệnh.",
+          "purpose": "Tập trung vào ô tìm kiếm. Esc để đóng."
+        },
+        {
+          "n": 2,
+          "name": "Ô tìm kiếm",
+          "shows": "Ô gõ, mở bằng Ctrl+K từ bất kỳ cửa sổ nào.",
+          "purpose": "Đi tới mọi thứ bằng bàn phím trong hai giây: node, cảnh báo, trang, lệnh."
+        },
+        {
+          "n": 3,
+          "name": "Kết quả nhóm theo loại",
+          "shows": "Kết quả chia nhóm: Node, Cảnh báo, Camera. Dòng đầu được chọn sẵn.",
+          "purpose": "Một ô tìm duy nhất cho mọi thứ. Gõ mã node là thấy tất cả những gì liên quan."
+        },
+        {
+          "n": 4,
+          "name": "Lệnh hành động",
+          "shows": "Các lệnh làm được ngay: xác nhận, mở xem lại camera, xuất báo cáo.",
+          "purpose": "Người dùng quen bàn phím làm việc nhanh hơn chuột nhiều lần."
+        },
+        {
+          "n": 5,
+          "name": "Gợi ý phím",
+          "shows": "Mũi tên chọn, Enter mở, Tab đổi nhóm, Esc đóng.",
+          "purpose": "Không bắt người dùng phải nhớ."
+        }
+      ],
+      "caption": "Hình N3. Bảng lệnh phủ lên cửa sổ, kết quả chia nhóm"
+    },
+    "pros": [
+      "Đi tới bất cứ đâu trong hai giây.",
+      "Người dùng thành thạo làm việc nhanh hơn nhiều.",
+      "Không chiếm chỗ trên giao diện khi không dùng."
+    ],
+    "cons": [
+      "Người mới không biết có tính năng này, cần gợi ý trên thanh đầu.",
+      "Lệnh nguy hiểm vẫn phải qua hộp xác nhận."
+    ],
+    "fit": "Rẻ mà giá trị cao. Nên làm sớm."
+  },
+  {
+    "code": "N4",
+    "group": "Màn hình mới đề xuất",
+    "title": "Ứng dụng di động cho kỹ thuật viên",
+    "window": "Điện thoại",
+    "intro": [
+      "Một ứng dụng nhỏ cho người đi hiện trường: nhận việc, chỉ đường tới hố ga, xem số đo trực tiếp, báo cáo kèm ảnh."
+    ],
+    "figure": {
+      "img": "N4_mobile.png",
+      "regions": [
+        {
+          "n": 1,
+          "name": "Danh sách việc hiện trường",
+          "shows": "Việc được giao cho kỹ thuật viên: sự cố, node, khoảng cách, mức độ.",
+          "purpose": "Kỹ thuật viên ngoài hiện trường biết phải đến đâu trước."
+        },
+        {
+          "n": 2,
+          "name": "Bản đồ chỉ đường",
+          "shows": "Bản đồ nhỏ với vị trí hố ga và nút mở ứng dụng chỉ đường.",
+          "purpose": "Tìm đúng nắp hố ga ngoài đường."
+        },
+        {
+          "n": 3,
+          "name": "Số đo trực tiếp",
+          "shows": "Các cảm biến của node đang đứng cạnh, cập nhật trực tiếp.",
+          "purpose": "Sau khi sửa, kỹ thuật viên thấy ngay cảm biến đã về bình thường chưa."
+        },
+        {
+          "n": 4,
+          "name": "Báo cáo tại chỗ",
+          "shows": "Nút Đã đến hiện trường, Chụp ảnh, Ghi chú giọng nói, Hoàn thành.",
+          "purpose": "Trạng thái và bằng chứng về trung tâm ngay, người trực không phải gọi điện hỏi."
+        },
+        {
+          "n": 5,
+          "name": "Đồng bộ với trung tâm",
+          "shows": "Mỗi thao tác trên điện thoại hiện ngay trong nhật ký sự cố ở trung tâm, kèm ảnh và vị trí GPS.",
+          "purpose": "Trung tâm và hiện trường nhìn cùng một sự cố, cùng một dòng thời gian."
+        }
+      ],
+      "caption": "Hình N4. Danh sách việc, chi tiết hố ga và đồng bộ về trung tâm"
+    },
+    "pros": [
+      "Khép kín vòng xử lý: từ cảnh báo ở trung tâm tới người sửa ở hiện trường.",
+      "Ảnh và vị trí GPS làm bằng chứng.",
+      "Người trực không phải gọi điện hỏi tiến độ."
+    ],
+    "cons": [
+      "Là một sản phẩm mới, ngoài phạm vi ứng dụng WinUI hiện tại.",
+      "Cần mạng di động và bảo mật thiết bị cá nhân."
+    ],
+    "fit": "Để dành cho giai đoạn sau, khi luồng xử lý cảnh báo đã ổn định."
+  }
+]

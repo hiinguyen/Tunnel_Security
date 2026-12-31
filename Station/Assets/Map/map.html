@@ -637,6 +637,8 @@
                     handleHighlightNode(msg);
                 } else if (msg.type === "restore-node") {
                     handleRestoreNode(msg);
+                } else if (msg.type === "device-status") {
+                    handleDeviceStatus(msg);
                 }
             });
         }
@@ -646,6 +648,39 @@
         const activeAlerts = {};        // id node -> mức độ cảnh báo đang hiển thị
         const activeAlertMarkers = {};  // id node -> marker nháy
         let pendingAlertMsgs = [];      // cảnh báo tới khi nodes.json chưa tải xong
+        let onlineNodeIds = null;       // id các node đang liên lạc được; null = Station chưa gửi trạng thái
+        let lastDeviceStatusMsg = null;
+
+        // Trạng thái nền của node khi không có cảnh báo.
+        function baseStatus(feature) {
+            if (feature.properties.isHub || !onlineNodeIds) return "Online";
+            return onlineNodeIds.has(feature.properties.id) ? "Online" : "Offline";
+        }
+
+        function applyNodeStatuses() {
+            sensorsGeoJson.features.forEach(f => {
+                f.properties.status = activeAlerts[f.properties.id] || baseStatus(f);
+            });
+        }
+
+        function resolveOnlineNodes() {
+            if (!lastDeviceStatusMsg) return;
+            onlineNodeIds = new Set(lastDeviceStatusMsg.nodes
+                .filter(n => n.online)
+                .map(n => findMapNode(n))
+                .filter(f => f)
+                .map(f => f.properties.id));
+        }
+
+        // Node mất kết nối hoặc chưa có thiết bị thật: tô xám thay vì xanh "hoạt động".
+        function handleDeviceStatus(msg) {
+            lastDeviceStatusMsg = msg;
+            if (!sensorsGeoJson || !window.map || !window.map.getSource('sensors')) return; // áp lại sau khi nạp xong node
+            resolveOnlineNodes();
+            applyNodeStatuses();
+            window.map.getSource('sensors').setData(sensorsGeoJson);
+            refreshAllRouteStatuses();
+        }
 
         // Khớp theo id; nếu id backend khác id bản đồ thì khớp theo tên + tuyến, rồi chỉ theo tên (như focus-node).
         function findMapNode(msg) {
@@ -661,7 +696,8 @@
             if (has("Critical")) return "Critical";
             if (has("High")) return "High";
             if (has("Medium", "Warning")) return "Medium";
-            return "Online";
+            const nodes = features.filter(f => !f.properties.isHub);
+            return nodes.length > 0 && nodes.every(f => f.properties.status === "Offline") ? "Offline" : "Online";
         }
 
         // Tuyến cống lấy màu của node nặng nhất trên tuyến.
@@ -669,6 +705,13 @@
             const route = routeConfigs.find(r => r.nodes.includes(nodeId));
             if (!route) return;
             route.status = worstStatus(sensorsGeoJson.features.filter(f => route.nodes.includes(f.properties.id)));
+            updateRoutes();
+        }
+
+        function refreshAllRouteStatuses() {
+            routeConfigs.forEach(route => {
+                route.status = worstStatus(sensorsGeoJson.features.filter(f => route.nodes.includes(f.properties.id)));
+            });
             updateRoutes();
         }
 
@@ -721,19 +764,18 @@
             removeAlertMarker(nodeId);
             delete activeAlerts[nodeId];
 
-            node.properties.status = "Online";
+            node.properties.status = baseStatus(node);
             window.map.getSource('sensors').setData(sensorsGeoJson);
             refreshRouteStatus(nodeId);
         }
 
         // Sau khi nạp lại nodes.json: giữ màu các node đang cảnh báo và phát lại cảnh báo đến sớm.
         function restoreAlertsAfterReload() {
-            sensorsGeoJson.features.forEach(f => {
-                const severity = activeAlerts[f.properties.id];
-                if (severity) f.properties.status = severity;
-            });
+            resolveOnlineNodes();
+            applyNodeStatuses();
             const src = window.map && map.getSource('sensors');
             if (src) src.setData(sensorsGeoJson);
+            if (map.getSource('routes')) refreshAllRouteStatuses();
 
             const queued = pendingAlertMsgs;
             pendingAlertMsgs = [];
@@ -1085,6 +1127,7 @@
                                 'Medium', '#EAB308',   // Vàng
                                 'Warning', '#EAB308',
                                 'Low', '#6B7280',      // Xám
+                                'Offline', '#6B7280',  // Xám: mọi node của tuyến mất kết nối
                                 currentTheme === 'Light' ? '#0DA271' : '#10B981'              // Xanh lá (Mặc định Online)
                             ],
                             'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 14, 3.2, 17, 4.5]

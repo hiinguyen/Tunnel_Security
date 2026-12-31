@@ -21,5 +21,9 @@
       "Bash(dotnet ef *)",
       "Bash(awk '-F\\\\t' 'NR==13{print \"row13 NF=\"NF; for\\(i=1;i<=NF;i++\\) print i\": [\"$i\"]\"} NR==14{print \"row14 NF=\"NF; for\\(i=1;i<=NF;i++\\) print i\": [\"$i\"]\"}' d:/Projects/Tunnel_Security/stream_data_sensor.txt)"
     ]
-  }
+  },
+  "enabledMcpjsonServers": [
+    "context7",
+    "timescale"
+  ]
 }

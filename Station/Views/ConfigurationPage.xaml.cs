@@ -26,10 +26,15 @@ namespace Station.Views
     {
         public ConfigurationViewModel ViewModel { get; }
 
+        public ClipCaptureSettingsViewModel ClipViewModel { get; }
+
         public ConfigurationPage()
         {
-            this.InitializeComponent();
             ViewModel = new ConfigurationViewModel(new Services.StationConfigService());
+            ClipViewModel = new ClipCaptureSettingsViewModel(Services.DataServiceLocator.Current.ClipCapture);
+            this.InitializeComponent();
+            Loaded += async (_, _) => await ClipViewModel.ActivateAsync();
+            Unloaded += (_, _) => ClipViewModel.Deactivate();
         }
     }
 }

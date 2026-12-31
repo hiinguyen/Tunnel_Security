@@ -8,8 +8,10 @@ using System;
 
 namespace Station.Views
 {
-    public sealed partial class AlertsPage : Page
+    public sealed partial class AlertsPage : Page, IDisposable
     {
+        private bool _isDisposed;
+
         public AlertsViewModel ViewModel { get; }
 
         public AlertsPage()
@@ -18,16 +20,19 @@ namespace Station.Views
             ViewModel = new AlertsViewModel();
             ApplySegmentState(CurrentViewButton, true);
             ApplySegmentState(HistoryViewButton, false);
-
-            // Subscribe to live alerts from simulation
-            MockDataService.Instance.AlertGenerated += OnLiveAlertGenerated;
         }
 
-        // ── MockDataService integration ─────────────────────────────────
-
-        private void OnLiveAlertGenerated(object? sender, AlertGeneratedEventArgs e)
+        /// <summary>
+        /// Called by <c>MainWindow</c> when the hosting window closes (WinUI raises no
+        /// <c>Unloaded</c> for a closed Window): drops every subscription that would keep this
+        /// page's dead visual tree receiving updates.
+        /// </summary>
+        public void Dispose()
         {
-            DispatcherQueue.TryEnqueue(() => ViewModel.AddLiveAlert(e.Alert));
+            if (_isDisposed) return;
+            _isDisposed = true;
+
+            ViewModel.Dispose();
         }
 
         // ── Header buttons ──────────────────────────────────────────────

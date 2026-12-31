@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Options;
 using WireProtocol;
+using WireProtocol.Usms;
 
 namespace BackendV2.Gateway.Mqtt;
 
@@ -19,13 +20,16 @@ public sealed class DynamicSecurityClient
 
     private readonly IMqttPublisher _publisher;
     private readonly MqttOptions _options;
+    private readonly string _stationCode;
     private readonly ILogger<DynamicSecurityClient> _logger;
     private readonly ConcurrentDictionary<string, TaskCompletionSource<DynSecResult>> _pending = new();
 
-    public DynamicSecurityClient(IMqttPublisher publisher, IOptions<MqttOptions> options, ILogger<DynamicSecurityClient> logger)
+    public DynamicSecurityClient(
+        IMqttPublisher publisher, IOptions<MqttOptions> options, IOptions<StationOptions> station, ILogger<DynamicSecurityClient> logger)
     {
         _publisher = publisher;
         _options = options.Value;
+        _stationCode = station.Value.Id;
         _logger = logger;
     }
 
@@ -79,24 +83,74 @@ public sealed class DynamicSecurityClient
         _logger.LogInformation("[DynSec] Backend role and provisioning account ensured");
     }
 
-    /// <summary>Tạo (hoặc cấp lại mật khẩu cho) tài khoản <c>line-{k}</c> chỉ được dùng cây <c>ts/{k}/...</c>.</summary>
+    /// <summary>
+    /// Tạo (hoặc cấp lại mật khẩu cho) tài khoản <c>line-{k}</c> chỉ được dùng cây <c>ts/{k}/...</c> và cây hợp đồng v1.0
+    /// <c>usms/{station}/gw/{k}/...</c> (đăng chiều lên của mình, chỉ đăng ký <c>cmd</c> và <c>registry</c> của mình).
+    /// </summary>
     public async Task<string> EnsureLineAccountAsync(int lineId, CancellationToken ct)
     {
         var role = LineUsername(lineId);
-        await ExecuteIgnoringAsync(["already exists"], ct, new JsonObject
+        var acls = new List<JsonObject>
+        {
+            Acl("publishClientSend", $"ts/{lineId}/gw/#"),
+            Acl("publishClientSend", $"ts/{lineId}/n/+/up/#"),
+            Acl("subscribePattern", GatewayTopics.LineDownlinkFilter(lineId))
+        };
+        var usmsAcls = UsmsAcls(lineId);
+        acls.AddRange(usmsAcls);
+
+        var created = (await ExecuteAsync(ct, new JsonObject
         {
             ["command"] = "createRole",
             ["rolename"] = role,
             ["textdescription"] = $"NM tuyến {lineId}",
-            ["acls"] = new JsonArray(
-                Acl("publishClientSend", $"ts/{lineId}/gw/#"),
-                Acl("publishClientSend", $"ts/{lineId}/n/+/up/#"),
-                Acl("subscribePattern", GatewayTopics.LineDownlinkFilter(lineId)))
-        });
+            ["acls"] = new JsonArray(acls.Cast<JsonNode>().ToArray())
+        }))[0];
+
+        if (created.Error is { } error)
+        {
+            if (!error.Contains("already exists", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"DynSec {created.Command} failed: {error}");
+            }
+
+            // Role có từ trước khi có cây usms/ (tuyến cấp từ bản cũ): bổ sung phần ACL của cây mới, bỏ qua ACL đã có.
+            await ExecuteIgnoringAsync(["already exists"], ct, usmsAcls.Select(a => new JsonObject
+            {
+                ["command"] = "addRoleACL",
+                ["rolename"] = role,
+                ["acltype"] = a["acltype"]!.GetValue<string>(),
+                ["topic"] = a["topic"]!.GetValue<string>(),
+                ["priority"] = 0,
+                ["allow"] = true
+            }).ToArray());
+        }
 
         var password = GeneratePassword();
         await UpsertClientAsync(LineUsername(lineId), password, role, ct);
         return password;
+    }
+
+    /// <summary>
+    /// ACL cây v1.0 của một tuyến (Phụ lục A Mục 4, Kế hoạch Mục 5.2): đăng <c>data</c>, <c>event</c>, <c>status</c>,
+    /// <c>node/+/link</c>, <c>linkstats</c>, <c>raw</c>, <c>join</c>, <c>cmd/state</c>; đăng ký <c>cmd</c>, <c>registry</c>.
+    /// Không có ký tự đại diện rộng, và Gateway không được đăng chiều xuống. Mã trạm sai thì bỏ qua (chỉ chế độ V1 yêu cầu mã hợp lệ,
+    /// và kiểm ngay lúc khởi động).
+    /// </summary>
+    private List<JsonObject> UsmsAcls(int lineId)
+    {
+        if (!UsmsTopics.IsValidStationCode(_stationCode))
+        {
+            _logger.LogWarning("[DynSec] Station:Id '{Station}' is not a valid station code, usms/ ACLs not granted to line {Line}", _stationCode, lineId);
+            return [];
+        }
+
+        var prefix = UsmsTopics.GatewayPrefix(_stationCode, lineId);
+        string[] publish = ["data", "event", "status", "node/+/link", "linkstats", "raw", "join", "cmd/state"];
+        string[] subscribe = ["cmd", "registry"];
+        return publish.Select(t => Acl("publishClientSend", prefix + t))
+            .Concat(subscribe.Select(t => Acl("subscribePattern", prefix + t)))
+            .ToList();
     }
 
     public async Task DeleteLineAccountAsync(int lineId, CancellationToken ct)

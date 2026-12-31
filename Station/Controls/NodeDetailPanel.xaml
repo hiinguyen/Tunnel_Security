@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Station.Controls.NodeDetailPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Station.Controls"
+    xmlns:vm="using:Station.ViewModels">
+
+    <!--
+        "Selected node" drawer for the dashboard: one node's live sensors and camera.
+        Severity is shown as glyph + label + color, never color alone.
+    -->
+    <Border Background="{ThemeResource MonitoringPanelBackgroundBrush}"
+            BorderBrush="{ThemeResource MonitoringBorderBrush}"
+            BorderThickness="1"
+            CornerRadius="8">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Header: node identity + close -->
+            <Grid Grid.Row="0" Padding="16,14,8,12"
+                  BorderBrush="{ThemeResource MonitoringBorderBrush}" BorderThickness="0,0,0,1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="2">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}"
+                                   FontSize="20" FontWeight="SemiBold"
+                                   Foreground="{ThemeResource MonitoringTextPrimaryBrush}"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <Border Visibility="{x:Bind ViewModel.IsHub, Mode=OneWay}"
+                                BorderBrush="{ThemeResource MonitoringAccentButtonBrush}" BorderThickness="1"
+                                CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
+                            <TextBlock Text="HUB" FontSize="10" FontWeight="Bold" CharacterSpacing="80"
+                                       Foreground="{ThemeResource MonitoringAccentButtonBrush}"/>
+                        </Border>
+                    </StackPanel>
+                    <TextBlock Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}"
+                               FontSize="12"
+                               Foreground="{ThemeResource MonitoringTextSecondaryBrush}"
+                               TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+                <Button Grid.Column="1" Click="Close_Click"
+                        Background="Transparent" BorderThickness="0" Padding="8"
+                        AutomationProperties.Name="Đóng chi tiết node"
+                        ToolTipService.ToolTip="Đóng (Esc)">
+                    <FontIcon Glyph="&#xE711;" FontSize="14"
+                              Foreground="{ThemeResource MonitoringTextSecondaryBrush}"/>
+                </Button>
+            </Grid>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel Padding="16,14,16,16" Spacing="20">
+
+                    <!-- Sensors -->
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="CẢM BIẾN" FontSize="10" FontWeight="Bold" CharacterSpacing="60"
+                                   Foreground="{ThemeResource MonitoringTextSecondaryBrush}"/>
+
+                        <ItemsControl ItemsSource="{x:Bind ViewModel.Sensors}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Spacing="6"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:NodeSensorRow">
+                                    <Border Background="{ThemeResource MonitoringBackgroundBrush}"
+                                            BorderBrush="{ThemeResource MonitoringBorderBrush}"
+                                            BorderThickness="1" CornerRadius="6" Padding="10,8">
+                                        <Grid ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="44"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border BorderBrush="{ThemeResource MonitoringBorderBrush}"
+                                                    BorderThickness="1" CornerRadius="4" Padding="0,2"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock Text="{x:Bind Tag}" FontSize="10" FontWeight="Bold"
+                                                           CharacterSpacing="60" HorizontalAlignment="Center"
+                                                           Foreground="{ThemeResource MonitoringTextSecondaryBrush}"/>
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                                <TextBlock Text="{x:Bind Name}" FontSize="13"
+                                                           Foreground="{ThemeResource MonitoringTextPrimaryBrush}"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                                    <TextBlock Text="{x:Bind LevelGlyph, Mode=OneWay}" FontSize="9"
+                                                               Foreground="{x:Bind LevelBrush, Mode=OneWay}"
+                                                               VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{x:Bind LevelText, Mode=OneWay}" FontSize="11"
+                                                               Foreground="{x:Bind LevelBrush, Mode=OneWay}"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4"
+                                                        VerticalAlignment="Center">
+                                                <TextBlock Text="{x:Bind ValueText, Mode=OneWay}"
+                                                           FontSize="22" FontWeight="Bold"
+                                                           Typography.NumeralAlignment="Tabular"
+                                                           Foreground="{x:Bind LevelBrush, Mode=OneWay}"/>
+                                                <TextBlock Text="{x:Bind Unit}" FontSize="12"
+                                                           Foreground="{ThemeResource MonitoringTextSecondaryBrush}"
+                                                           VerticalAlignment="Bottom" Margin="0,0,0,3"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Text="Node này chưa có cảm biến nào được ghi nhận."
+                                   FontSize="12" TextWrapping="Wrap"
+                                   Visibility="{x:Bind controls:NodeDetailPanel.ShowWhenFalse(ViewModel.HasSensors), Mode=OneWay}"
+                                   Foreground="{ThemeResource MonitoringTextSecondaryBrush}"/>
+                    </StackPanel>
+
+                    <!-- Camera -->
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="CAMERA" FontSize="10" FontWeight="Bold" CharacterSpacing="60"
+                                   Foreground="{ThemeResource MonitoringTextSecondaryBrush}"/>
+
+                        <StackPanel Spacing="6" Visibility="{x:Bind ViewModel.HasCamera, Mode=OneWay}">
+                            <Border CornerRadius="6" Background="Black" Height="220">
+                                <controls:CameraVideoControl
+                                    StreamUrl="{x:Bind ViewModel.StreamUrl, Mode=OneWay}"
+                                    IsOnline="{x:Bind ViewModel.IsCameraOnline, Mode=OneWay}"
+                                    IsStreamEnabled="True"/>
+                            </Border>
+                            <TextBlock Text="{x:Bind ViewModel.CameraName, Mode=OneWay}" FontSize="12"
+                                       Foreground="{ThemeResource MonitoringTextSecondaryBrush}"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+
+                        <TextBlock Text="Node này không gắn camera."
+                                   FontSize="12"
+                                   Visibility="{x:Bind controls:NodeDetailPanel.ShowWhenFalse(ViewModel.HasCamera), Mode=OneWay}"
+                                   Foreground="{ThemeResource MonitoringTextSecondaryBrush}"/>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Actions -->
+            <Grid Grid.Row="2" Padding="16,12" ColumnSpacing="8"
+                  BorderBrush="{ThemeResource MonitoringBorderBrush}" BorderThickness="0,1,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="0" HorizontalAlignment="Stretch" Click="Playback_Click"
+                        IsEnabled="{x:Bind ViewModel.HasCamera, Mode=OneWay}"
+                        Content="Xem lại camera"/>
+                <Button Grid.Column="1" HorizontalAlignment="Stretch" Click="Manage_Click"
+                        Style="{StaticResource AccentButtonStyle}"
+                        Content="Quản lý thiết bị"/>
+            </Grid>
+        </Grid>
+    </Border>
+</UserControl>

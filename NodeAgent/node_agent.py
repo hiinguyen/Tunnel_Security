@@ -11,10 +11,10 @@ import threading
 import time
 
 import gsan_protocol as gp
+import sources
 from camera_stream import MetaSender, VideoSender
 from gsan_client import GsanClient
 from radar_mapping import to_radar_tuples
-import sources
 
 log = logging.getLogger("AGENT")
 STALE_S = 3.0

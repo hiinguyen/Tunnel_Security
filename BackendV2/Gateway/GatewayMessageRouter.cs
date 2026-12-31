@@ -14,7 +14,7 @@ namespace BackendV2.Gateway;
 /// Chặn ở đây: tuyến chưa được cấp, khung lỗi CRC, Node ID trong khung khác Node ID trên topic,
 /// và dữ liệu từ node chưa tham gia.
 /// </summary>
-public sealed class GatewayMessageRouter : IMqttMessageHandler
+public sealed class GatewayMessageRouter : ILegacyMessageHandler
 {
     private const int MaxGatewayStatusBytes = 4096;
     private const int MaxWarningKeys = 10_000;

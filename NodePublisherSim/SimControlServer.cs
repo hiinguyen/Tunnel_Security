@@ -6,6 +6,7 @@ namespace NodePublisherSim;
 /// <summary>
 /// Cong dieu khien cuc bo (chi 127.0.0.1) de cong cu AlertInjector ep cam bien cua mot node vuot nguong.
 /// Bat bang bien moi truong SIM_CONTROL_PORT (mac dinh 5199, dat 0 de tat).
+/// Ngoai /inject va /clear con co POST /mute de node ngung tra loi lenh (kiem tra het han lenh).
 /// </summary>
 public sealed class SimControlServer : IDisposable
 {
@@ -23,17 +24,17 @@ public sealed class SimControlServer : IDisposable
         ["radar"] = (1f, 3f)
     };
 
-    private readonly IReadOnlyList<SimulatedGateway> _gateways;
+    private readonly IReadOnlyList<ISimLine> _gateways;
     private readonly HttpListener _listener = new();
     private readonly CancellationTokenSource _cts = new();
 
-    private SimControlServer(IReadOnlyList<SimulatedGateway> gateways, int port)
+    private SimControlServer(IReadOnlyList<ISimLine> gateways, int port)
     {
         _gateways = gateways;
         _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
     }
 
-    public static SimControlServer? TryStart(IReadOnlyList<SimulatedGateway> gateways)
+    public static SimControlServer? TryStart(IReadOnlyList<ISimLine> gateways)
     {
         var raw = Environment.GetEnvironmentVariable("SIM_CONTROL_PORT");
         var port = int.Parse(string.IsNullOrEmpty(raw) ? DefaultPort.ToString() : raw);
@@ -99,7 +100,7 @@ public sealed class SimControlServer : IDisposable
             return;
         }
 
-        if (method != "POST" || path is not ("/inject" or "/clear"))
+        if (method != "POST" || path is not ("/inject" or "/clear" or "/mute"))
         {
             await WriteAsync(context, 404, new { error = "not found" });
             return;
@@ -107,6 +108,12 @@ public sealed class SimControlServer : IDisposable
 
         var request = await JsonSerializer.DeserializeAsync<ControlRequest>(context.Request.InputStream, Json)
                       ?? throw new InvalidOperationException("empty body");
+
+        if (path == "/mute")
+        {
+            await HandleMuteAsync(context, request);
+            return;
+        }
 
         if (path == "/clear" && request.Gateway is null)
         {
@@ -144,6 +151,30 @@ public sealed class SimControlServer : IDisposable
         await WriteAsync(context, 200, new { ok = true, value });
     }
 
+    /// <summary>Gateway/node null = tat ca; Seconds &gt; 0 cam trong ngan ay, 0 (hoac am) bo cam.</summary>
+    private async Task HandleMuteAsync(HttpListenerContext context, ControlRequest request)
+    {
+        var seconds = request.Seconds ?? throw new InvalidOperationException("seconds is required");
+        var targets = _gateways
+            .Where(g => request.Gateway is null || g.Index == request.Gateway)
+            .SelectMany(g => g.Nodes)
+            .Where(n => request.Node is null || n.Index == request.Node)
+            .ToList();
+        if (targets.Count == 0)
+        {
+            throw new InvalidOperationException("node not found");
+        }
+
+        var until = seconds > 0 ? DateTimeOffset.UtcNow.AddSeconds(seconds) : DateTimeOffset.MinValue;
+        foreach (var node in targets)
+        {
+            node.MutedUntil = until;
+        }
+
+        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] [control] mute gw{request.Gateway?.ToString() ?? "*"}/n{request.Node?.ToString() ?? "*"} for {Math.Max(seconds, 0)}s ({targets.Count} node)");
+        await WriteAsync(context, 200, new { ok = true, nodes = targets.Count });
+    }
+
     private object Snapshot()
     {
         var now = DateTimeOffset.UtcNow;
@@ -155,6 +186,7 @@ public sealed class SimControlServer : IDisposable
             nodeId = n.NodeId,
             name = n.Name,
             joined = n.NodeId is not null,
+            mutedSecondsLeft = n.IsMuted(now) ? (n.MutedUntil - now).TotalSeconds : 0,
             overrides = n.ActiveOverrides(now).Select(o => new
             {
                 sensor = o.Kind,
@@ -172,5 +204,5 @@ public sealed class SimControlServer : IDisposable
         context.Response.Close();
     }
 
-    private sealed record ControlRequest(int? Gateway, int Node, string? Sensor, string? Level, float? Value, int? DurationSeconds);
+    private sealed record ControlRequest(int? Gateway, int? Node, string? Sensor, string? Level, float? Value, int? DurationSeconds, double? Seconds);
 }
