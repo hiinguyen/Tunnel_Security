@@ -1,3 +1,4 @@
+using BackendV2.Auth;
 using BackendV2.Data;
 using BackendV2.Models;
 using Microsoft.AspNetCore.Authorization;
@@ -21,7 +22,7 @@ namespace BackendV2.Controllers
         [HttpGet]
         public async Task<ActionResult<List<Sensor>>> GetAll()
         {
-            var sensors = await _db.Sensors.ToListAsync();
+            var sensors = await _db.Sensors.Where(s => _db.Nodes.Any(n => n.Id == s.NodeId)).ToListAsync();
             return Ok(sensors);
         }
 
@@ -37,6 +38,7 @@ namespace BackendV2.Controllers
         }
 
         [HttpPost]
+        [Authorize(Policy = Policies.DeviceManagement)]
         public async Task<ActionResult<Sensor>> Create(Sensor sensor)
         {
             _db.Sensors.Add(sensor);
@@ -45,6 +47,7 @@ namespace BackendV2.Controllers
         }
 
         [HttpPut("{id}")]
+        [Authorize(Policy = Policies.DeviceManagement)]
         public async Task<IActionResult> Update(string id, Sensor sensor)
         {
             if (id != sensor.Id)
@@ -68,6 +71,7 @@ namespace BackendV2.Controllers
         }
 
         [HttpDelete("{id}")]
+        [Authorize(Policy = Policies.DeviceManagement)]
         public async Task<IActionResult> Delete(string id)
         {
             var existing = await _db.Sensors.FindAsync(id);

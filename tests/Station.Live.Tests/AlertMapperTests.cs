@@ -34,6 +34,19 @@ public class AlertMapperTests
     public void Category_follows_sensor_kind(string kind, AlertCategory expected) =>
         Assert.Equal(expected, AlertMapper.CategoryOf(SensorAlert() with { SensorKind = kind, Rule = $"{kind}_threshold" }));
 
+    [Theory]
+    [InlineData("intrusion", "radar", AlertCategory.Radar, "Phát hiện xâm nhập")]
+    [InlineData("edge_ai", null, AlertCategory.Intrusion, "Edge AI phát hiện đối tượng")]
+    [InlineData("unclassified", null, AlertCategory.Other, "Sự kiện chưa phân loại")]
+    public void Field_events_have_their_own_titles(string rule, string? kind, AlertCategory category, string title)
+    {
+        var dto = SensorAlert() with { Rule = rule, SensorKind = kind, SensorId = null, Value = null, Threshold = null };
+
+        var alert = AlertMapper.ToStation(dto, Names);
+
+        Assert.Equal((category, title), (alert.Category, alert.Title));
+    }
+
     [Fact]
     public void Node_offline_is_a_connection_alert()
     {

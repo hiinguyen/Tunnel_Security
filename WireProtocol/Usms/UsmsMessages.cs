@@ -237,6 +237,30 @@ namespace WireProtocol.Usms
         [JsonPropertyName("hello")] public int HelloCount { get; set; }
     }
 
+    /// <summary>Quyết định của Station về một thiết bị trong <c>registry</c> (Phụ lục A Mục 7).</summary>
+    public static class UsmsRegistryStates
+    {
+        public const string Approved = "approved";
+        public const string Rejected = "rejected";
+        public const string Revoked = "revoked";
+    }
+
+    public sealed class UsmsRegistryItem
+    {
+        /// <summary>Số hiệu Node; 0 khi thiết bị bị từ chối và chưa từng có số hiệu.</summary>
+        [JsonPropertyName("node")] public ushort Node { get; set; }
+        [JsonPropertyName("pi_uid")] public string PiUid { get; set; } = string.Empty;
+        [JsonPropertyName("nh_uid")] public string? NhUid { get; set; }
+        [JsonPropertyName("st")] public string State { get; set; } = UsmsRegistryStates.Approved;
+    }
+
+    /// <summary><c>registry</c> chiều xuống, giữ lại: luôn là toàn bộ danh sách của tuyến, <c>rev</c> chỉ tăng.</summary>
+    public sealed class UsmsRegistryMessage : UsmsDownMessage
+    {
+        [JsonPropertyName("rev")] public long Revision { get; set; }
+        [JsonPropertyName("items")] public List<UsmsRegistryItem> Items { get; set; } = [];
+    }
+
     /// <summary><c>cmd</c> chiều xuống: Station cấp <c>id</c>, Gateway nhớ 120 s và không giao lại.</summary>
     public sealed class UsmsCommandMessage : UsmsDownMessage
     {
@@ -260,7 +284,8 @@ namespace WireProtocol.Usms
     {
         [JsonPropertyName("id")] public Guid Id { get; set; }
         [JsonPropertyName("st")] public string State { get; set; } = UsmsCommandStates.Sent;
-        [JsonPropertyName("att")] public int Attempts { get; set; }
+        /// <summary>Số lần đã giao xuống khối đích; null khi bên gửi không báo (với EXPIRED nghĩa là "chưa rõ").</summary>
+        [JsonPropertyName("att")] public int? Attempts { get; set; }
         [JsonPropertyName("code")] public int? Code { get; set; }
         [JsonPropertyName("reason")] public string? Reason { get; set; }
         [JsonPropertyName("result")] public JsonNode? Result { get; set; }

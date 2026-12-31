@@ -7,6 +7,12 @@
 <body>
     <h1>Camera Relay - Test</h1>
 
+    <p>
+        <label>Tài khoản: <input id="username" autocomplete="username"></label>
+        <label>Mật khẩu: <input id="password" type="password" autocomplete="current-password"></label>
+        <button id="loginBtn">Đăng nhập</button>
+        <span id="loginStatus">Chưa đăng nhập</span>
+    </p>
     <label>Camera ID: <input id="cameraId" value="cam1"></label>
     <hr>
 
@@ -25,7 +31,36 @@
 
     <script>
         const cameraIdInput = document.getElementById("cameraId");
-        const wsBase = `ws://${location.host}/ws/camera`;
+        const wsBase = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/camera`;
+        let accessToken = null;
+
+        // WebSocket của trình duyệt không đặt được header nên token đi theo query, như SignalR.
+        const socketUrl = (kind) =>
+            `${wsBase}/${encodeURIComponent(cameraIdInput.value)}/${kind}?access_token=${encodeURIComponent(accessToken ?? "")}`;
+
+        const loginStatus = document.getElementById("loginStatus");
+        document.getElementById("loginBtn").addEventListener("click", async () => {
+            try {
+                const response = await fetch("/api/Auth/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        username: document.getElementById("username").value,
+                        password: document.getElementById("password").value
+                    })
+                });
+                if (!response.ok) {
+                    loginStatus.textContent = `Đăng nhập không thành công (${response.status})`;
+                    return;
+                }
+                accessToken = (await response.json()).accessToken;
+                loginStatus.textContent = "Đã đăng nhập";
+                if (params.get("camera")) view();
+            } catch (err) {
+                loginStatus.textContent = "Không gọi được máy chủ";
+                console.error(err);
+            }
+        });
 
         const ingestStatus = document.getElementById("ingestStatus");
         document.getElementById("sendBtn").addEventListener("click", () => {
@@ -35,8 +70,7 @@
                 return;
             }
 
-            const cameraId = cameraIdInput.value;
-            const socket = new WebSocket(`${wsBase}/${cameraId}/ingest`);
+            const socket = new WebSocket(socketUrl("ingest"));
             socket.binaryType = "arraybuffer";
 
             socket.onopen = async () => {
@@ -97,10 +131,9 @@
         }, 250);
 
         function view() {
-            const cameraId = cameraIdInput.value;
-            const socket = new WebSocket(`${wsBase}/${cameraId}/view`);
+            const socket = new WebSocket(socketUrl("view"));
             socket.binaryType = "blob";
-            socket.onopen = () => { viewStatus.textContent = "Đã kết nối tới " + socket.url; };
+            socket.onopen = () => { viewStatus.textContent = `Đang xem ${cameraIdInput.value}`; };
             socket.onmessage = (event) => {
                 if (typeof event.data === "string") {
                     const msg = JSON.parse(event.data);
@@ -118,11 +151,10 @@
 
         document.getElementById("viewBtn").addEventListener("click", view);
 
-        // Mở thẳng: /camera-test.html?camera=CAM-L1-N1 (dùng cho kiểm thử E2E)
+        // Mở thẳng: /camera-test.html?camera=CAM-L1-N1, xem ngay sau khi đăng nhập.
         const params = new URLSearchParams(location.search);
         if (params.get("camera")) {
             cameraIdInput.value = params.get("camera");
-            view();
         }
     </script>
 </body>

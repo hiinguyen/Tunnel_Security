@@ -45,8 +45,9 @@ public sealed record CommandTicket(Guid Id, Task<CommandSnapshot> Completion);
 /// kết nối và còn hạn rồi đăng ĐÚNG MỘT bản <c>cmd</c> (QoS 1, không giữ lại, hạn sống bằng thời gian còn lại), KHÔNG BAO GIỜ
 /// đăng lại cùng <c>id</c> và không tự gửi lại. Kết cục theo <c>cmd/state</c>; quá <c>until</c> + 10 s mà chưa có trạng thái cuối
 /// thì "chưa rõ". Bản <c>late</c> không bao giờ đổi kết cục đã quyết.
-/// Trạng thái lệnh chỉ nằm trong bộ nhớ: Station khởi động lại thì lệnh đang chờ biến mất (không có bản ghi nào để theo dõi tiếp;
-/// lệnh đã tới Gateway vẫn được thực hiện hoặc hết hạn ở đó). Lệnh đã xong giữ khoảng 10 phút để tra cứu bằng <c>id</c>.
+/// Lệnh được lưu vào <see cref="ICommandJournal"/> trước khi đăng, không lưu được thì không đăng. Lệnh đang chờ được theo dõi trong
+/// bộ nhớ; Station khởi động lại thì sổ lệnh chuyển lệnh dở thành "chưa rõ". Lệnh đã xong giữ khoảng 10 phút trong bộ nhớ,
+/// sau đó <see cref="FindAsync"/> đọc từ sổ lệnh.
 /// </summary>
 public sealed class CommandService : ICommandStateSink
 {
@@ -55,6 +56,8 @@ public sealed class CommandService : ICommandStateSink
     public const string ReasonPublishFailed = "PUBLISH_FAILED";
     public const string ReasonNoFinalState = "NO_FINAL_STATE";
     public const string ReasonExpired = "EXPIRED";
+    public const string ReasonStoreUnavailable = "STORE_UNAVAILABLE";
+    public const string ReasonStationRestarted = "STATION_RESTARTED";
 
     /// <summary>Chờ thêm sau <c>until</c> cho trạng thái cuối của Gateway (Phụ lục A Mục 8) trước khi kết luận "chưa rõ".</summary>
     public static readonly TimeSpan FinalStateGrace = TimeSpan.FromSeconds(10);
@@ -66,6 +69,7 @@ public sealed class CommandService : ICommandStateSink
 
     private readonly IMqttPublisher _publisher;
     private readonly IGatewayHealth _health;
+    private readonly ICommandJournal _journal;
     private readonly GatewayOptions _options;
     private readonly string _station;
     private readonly TimeProvider _time;
@@ -75,6 +79,7 @@ public sealed class CommandService : ICommandStateSink
     public CommandService(
         IMqttPublisher publisher,
         IGatewayHealth health,
+        ICommandJournal journal,
         IOptions<GatewayOptions> options,
         IOptions<StationOptions> station,
         TimeProvider time,
@@ -82,6 +87,7 @@ public sealed class CommandService : ICommandStateSink
     {
         _publisher = publisher;
         _health = health;
+        _journal = journal;
         _options = options.Value;
         _station = station.Value.Id;
         _time = time;
@@ -99,18 +105,20 @@ public sealed class CommandService : ICommandStateSink
         Prune(now);
 
         var ttl = TimeSpan.FromSeconds(EffectiveTtlSeconds());
-        var command = new Tracked(Guid.NewGuid(), line, node, op, kind, now, now + ttl, _time);
+        var command = new Tracked(Guid.NewGuid(), line, node, op, kind, now, now + ttl, _time, _journal.Update);
         _commands[command.Id] = command;
 
         if (!CodeTable.Default.TryGetCommand(op, out var code))
         {
             command.Decide(CommandStage.NotExecuted, null, UsmsReasons.BadCommand, null, null, now);
-            return command.Ticket;
         }
-
-        if (!_health.IsGatewayOnline(line))
+        else if (!_health.IsGatewayOnline(line))
         {
             command.Decide(CommandStage.NotExecuted, null, ReasonGatewayOffline, null, null, now);
+        }
+
+        if (!await TryRecordAsync(command, args, ct) || command.Snapshot().IsFinal)
+        {
             return command.Ticket;
         }
 
@@ -122,7 +130,7 @@ public sealed class CommandService : ICommandStateSink
             Ts = UsmsJson.ToMillis(now),
             Id = command.Id,
             Node = node,
-            Block = code.Block,
+            Block = code!.Block,
             Kind = kind,
             Op = op,
             Args = args,
@@ -158,7 +166,31 @@ public sealed class CommandService : ICommandStateSink
         return command.Ticket;
     }
 
-    /// <summary>Tra cứu một lệnh (đang chờ hoặc đã xong trong ~10 phút gần đây).</summary>
+    /// <summary>Lưu lệnh trước khi đăng. False khi không lưu được: lệnh chắc chắn chưa làm vì không được đăng.</summary>
+    private async Task<bool> TryRecordAsync(Tracked command, JsonObject? args, CancellationToken ct)
+    {
+        try
+        {
+            await _journal.CreateAsync(command.Snapshot(), args, ct);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            _commands.TryRemove(command.Id, out _);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError("[Command] {Id}: could not be stored, not published: {Message}", command.Id, ex.GetBaseException().Message);
+            command.Decide(CommandStage.NotExecuted, null, ReasonStoreUnavailable, null, null, _time.GetUtcNow());
+            return false;
+        }
+    }
+
+    /// <summary>Tra cứu một lệnh bất kỳ, kể cả lệnh cũ và lệnh của lần chạy trước.</summary>
+    public async Task<CommandSnapshot?> FindAsync(Guid id, CancellationToken ct) => Get(id) ?? await _journal.FindAsync(id, ct);
+
+    /// <summary>Tra cứu trong bộ nhớ (đang chờ hoặc đã xong trong ~10 phút gần đây).</summary>
     public CommandSnapshot? Get(Guid id)
     {
         Prune(_time.GetUtcNow());
@@ -183,11 +215,11 @@ public sealed class CommandService : ICommandStateSink
 
         if (state.State == UsmsCommandStates.Sent)
         {
-            command.NoteGatewayAccepted(state.Attempts);
+            command.NoteGatewayAccepted(state.Attempts ?? 0);
             return;
         }
 
-        var stage = Map(state.State);
+        var stage = Map(state.State, state.Attempts);
         if (stage is null)
         {
             _logger.LogWarning("[Command] {Id}: unrecognized cmd/state '{State}', ignored", state.Id, state.State);
@@ -201,18 +233,21 @@ public sealed class CommandService : ICommandStateSink
             return;
         }
 
-        if (!command.Decide(stage.Value, state.State, state.Reason, state.Code, state.Result, _time.GetUtcNow(), state.Attempts))
+        if (!command.Decide(stage.Value, state.State, state.Reason, state.Code, state.Result, _time.GetUtcNow(), state.Attempts ?? 0))
         {
             _logger.LogInformation("[Command] {Id}: {State} after outcome already decided, ignored", state.Id, state.State);
         }
     }
 
-    /// <summary>Ánh xạ trạng thái cuối của Gateway sang ba kết cục; null nếu không phải trạng thái cuối.</summary>
-    public static CommandStage? Map(string? gatewayState) => gatewayState switch
+    /// <summary>
+    /// Ánh xạ trạng thái cuối của Gateway sang ba kết cục; null nếu không phải trạng thái cuối. <c>EXPIRED</c> chỉ chắc chắn chưa làm
+    /// khi Gateway nói rõ chưa giao lần nào (<paramref name="attempts"/> = 0).
+    /// </summary>
+    public static CommandStage? Map(string? gatewayState, int? attempts) => gatewayState switch
     {
         UsmsCommandStates.Done => CommandStage.Succeeded,
-        UsmsCommandStates.Failed or UsmsCommandStates.Rejected or UsmsCommandStates.Unreachable or UsmsCommandStates.Expired
-            => CommandStage.NotExecuted,
+        UsmsCommandStates.Failed or UsmsCommandStates.Rejected or UsmsCommandStates.Unreachable => CommandStage.NotExecuted,
+        UsmsCommandStates.Expired => attempts == 0 ? CommandStage.NotExecuted : CommandStage.Unknown,
         UsmsCommandStates.Timeout or UsmsCommandStates.Interrupted => CommandStage.Unknown,
         _ => null
     };
@@ -258,6 +293,7 @@ public sealed class CommandService : ICommandStateSink
         private readonly object _gate = new();
         private readonly TaskCompletionSource<CommandSnapshot> _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TimeProvider _time;
+        private readonly Action<CommandSnapshot> _onChanged;
         private ITimer? _watchdog;
         private CommandStage _stage = CommandStage.Saved;
         private string? _gatewayState;
@@ -267,7 +303,9 @@ public sealed class CommandService : ICommandStateSink
         private JsonNode? _result;
         private DateTimeOffset? _finishedAt;
 
-        public Tracked(Guid id, int line, ushort node, string op, string kind, DateTimeOffset createdAt, DateTimeOffset until, TimeProvider time)
+        public Tracked(
+            Guid id, int line, ushort node, string op, string kind, DateTimeOffset createdAt, DateTimeOffset until, TimeProvider time,
+            Action<CommandSnapshot> onChanged)
         {
             Id = id;
             Line = line;
@@ -277,6 +315,7 @@ public sealed class CommandService : ICommandStateSink
             CreatedAt = createdAt;
             Until = until;
             _time = time;
+            _onChanged = onChanged;
             Ticket = new CommandTicket(id, _done.Task);
         }
 
@@ -306,13 +345,19 @@ public sealed class CommandService : ICommandStateSink
         /// <summary>Broker đã nhận bản đăng. Nếu Gateway đã kịp báo kết cục thì giữ kết cục.</summary>
         public void MarkSent()
         {
+            CommandSnapshot snapshot;
             lock (_gate)
             {
-                if (_stage == CommandStage.Saved)
+                if (_stage != CommandStage.Saved)
                 {
-                    _stage = CommandStage.Sent;
+                    return;
                 }
+
+                _stage = CommandStage.Sent;
+                snapshot = BuildSnapshot();
             }
+
+            _onChanged(snapshot);
         }
 
         public void NoteGatewayAccepted(int attempts)
@@ -348,6 +393,7 @@ public sealed class CommandService : ICommandStateSink
                 snapshot = BuildSnapshot();
             }
 
+            _onChanged(snapshot);
             _done.TrySetResult(snapshot);
             return true;
         }

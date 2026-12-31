@@ -15,8 +15,11 @@ public class AppDbContext : DbContext
     public DbSet<Alert> Alerts => Set<Alert>();
 	public DbSet<AlertEvidence> AlertEvidenceEntries => Set<AlertEvidence>();
 	public DbSet<Incident> Incidents => Set<Incident>();
+	public DbSet<CommandRecord> Commands => Set<CommandRecord>();
+	public DbSet<NodeRegistration> NodeRegistrations => Set<NodeRegistration>();
+	public DbSet<LineRegistry> LineRegistries => Set<LineRegistry>();
 
-    public DbSet<User> Users => Set<User>();
+	public DbSet<User> Users => Set<User>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<FunctionGroup> FunctionGroups => Set<FunctionGroup>();
@@ -46,6 +49,43 @@ public class AppDbContext : DbContext
                 .IsUnique()
                 .HasFilter("[LineId] IS NOT NULL AND [NodeByteId] IS NOT NULL");
             e.HasIndex(x => x.PhysicalId).IsUnique().HasFilter("[PhysicalId] IS NOT NULL");
+            e.Property(x => x.DeletedBy).HasMaxLength(128);
+            // Node đã xóa biến mất khỏi mọi truy vấn; chỗ cần cả lịch sử (cấp số hiệu, tạo lại) dùng IgnoreQueryFilters.
+            e.HasQueryFilter(x => x.DeletedAt == null);
+        });
+
+        modelBuilder.Entity<CommandRecord>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Op).HasMaxLength(64);
+            e.Property(x => x.Kind).HasMaxLength(16);
+            e.Property(x => x.GatewayState).HasMaxLength(32);
+            e.Property(x => x.Reason).HasMaxLength(256);
+            e.HasIndex(x => new { x.LineId, x.CreatedAt });
+            e.HasIndex(x => x.FinishedAt);
+        });
+
+        modelBuilder.Entity<NodeRegistration>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.PiUid).HasMaxLength(64);
+            e.Property(x => x.NhUid).HasMaxLength(64);
+            e.Property(x => x.RequestedNhUid).HasMaxLength(64);
+            e.Property(x => x.RejectedNhUid).HasMaxLength(64);
+            e.Property(x => x.Ip).HasMaxLength(64);
+            e.Property(x => x.DecidedBy).HasMaxLength(128);
+            e.Property(x => x.NodeId).HasMaxLength(64);
+            e.HasIndex(x => new { x.LineId, x.PiUid }).IsUnique();
+            e.HasIndex(x => x.NodeId);
+            e.HasOne<Line>().WithMany().HasForeignKey(x => x.LineId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<LineRegistry>(e =>
+        {
+            e.HasKey(x => x.LineId);
+            e.Property(x => x.LineId).ValueGeneratedNever();
+            e.HasOne<Line>().WithMany().HasForeignKey(x => x.LineId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<DeviceIdentity>(e =>
@@ -62,6 +102,7 @@ public class AppDbContext : DbContext
             e.Property(x => x.Rule).HasMaxLength(64);
             e.Property(x => x.SensorKind).HasMaxLength(32);
             e.Property(x => x.Message).HasMaxLength(512);
+            e.Property(x => x.Occurrences).HasDefaultValue(1);
             e.HasIndex(x => new { x.State, x.CreatedAt });
             e.HasIndex(x => new { x.LineId, x.CreatedAt });
             e.HasIndex(x => x.Key);

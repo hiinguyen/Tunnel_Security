@@ -23,6 +23,9 @@ public sealed class LineGatewayOptions
     /// <summary>Gốc WS ingest camera trên PC; NM nối tới {gốc}/CAM-L{k}-N{n}/ingest.</summary>
     public string CameraIngestBaseUrl { get; set; } = "ws://10.0.0.10:5080/ws/camera";
 
+    /// <summary>Khóa đẩy hình, phải trùng Camera:IngestKey của BackendV2; trống thì PC từ chối luồng camera.</summary>
+    public string? CameraIngestKey { get; set; }
+
     /// <summary>Node không gửi gì quá thời gian này thì đóng kết nối (heartbeat SDD là 5 s).</summary>
     public int NodeIdleSeconds { get; set; } = 30;
 

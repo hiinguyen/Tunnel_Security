@@ -267,6 +267,18 @@ public class CodeTableConverterTests
 
     // ---- Chiều xuống: cmd -> GiControlDown ----
 
+    [Theory]
+    [InlineData("power.cycle")]
+    [InlineData("power.on")]
+    [InlineData("power.off")]
+    public void Power_command_is_unsupported_at_the_gateway_and_never_forwarded_to_a_node(string op)
+    {
+        Assert.Equal(UsmsReasons.Unsupported, _converter.TryResolve(Cmd(op, node: 0), Until, out var atGateway));
+        Assert.Equal(UsmsReasons.BadCommand, _converter.TryResolve(Cmd(op, node: 3), Until, out var atNode));
+        Assert.Null(atGateway);
+        Assert.Null(atNode);
+    }
+
     [Fact]
     public void Unknown_op_is_rejected_with_BAD_CMD()
     {

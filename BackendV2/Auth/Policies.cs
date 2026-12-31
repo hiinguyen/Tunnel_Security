@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 
 namespace BackendV2.Auth;
@@ -13,6 +14,9 @@ public static class Policies
     public const string SystemAdministration = "SYSTEM_ADMINISTRATION";
 
     private const string PermissionClaim = "permission";
+
+    public static bool HasPermission(this ClaimsPrincipal user, string permission) =>
+        user.Identity?.IsAuthenticated == true && user.HasClaim(PermissionClaim, permission);
 
     public static void AddGatewayPolicies(this AuthorizationOptions options)
     {

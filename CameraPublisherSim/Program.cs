@@ -2,6 +2,7 @@ using CameraPublisherSim;
 
 var wsBase = Environment.GetEnvironmentVariable("CAMERA_BACKEND_WS") ?? "ws://localhost:5080/ws/camera";
 var defaultFps = int.TryParse(Environment.GetEnvironmentVariable("CAMERA_FPS"), out var parsedFps) ? parsedFps : 24;
+var ingestKey = Environment.GetEnvironmentVariable("CAMERA_INGEST_KEY");
 var configPath = Environment.GetEnvironmentVariable("CAMERA_CONFIG_PATH") ?? "cameras.txt";
 
 using var cts = new CancellationTokenSource();
@@ -12,6 +13,10 @@ Console.CancelKeyPress += (_, e) =>
 };
 
 Console.WriteLine("[CameraPublisherSim] Camera frame WebSocket publisher");
+if (string.IsNullOrEmpty(ingestKey))
+{
+    Console.WriteLine("[CameraPublisherSim] WARNING: CAMERA_INGEST_KEY is not set, BackendV2 will refuse the stream (401)");
+}
 
 if (File.Exists(configPath))
 {
@@ -38,7 +43,7 @@ if (File.Exists(configPath))
             var ingestUri = new Uri($"{wsBase.TrimEnd('/')}/{entry.CameraId}/ingest");
             var fps = entry.Fps ?? defaultFps;
             Console.WriteLine($"[CameraPublisherSim] {entry.CameraId} -> {ingestUri} (video: {entry.VideoPath}, fps: {fps})");
-            publishers.Add(new CameraPublisher(ingestUri, entry.CameraId, fps, staticFrame: null, videoPath: entry.VideoPath));
+            publishers.Add(new CameraPublisher(ingestUri, entry.CameraId, fps, staticFrame: null, videoPath: entry.VideoPath, ingestKey: ingestKey));
         }
 
         if (publishers.Count == 0)
@@ -88,5 +93,5 @@ if (!string.IsNullOrWhiteSpace(videoPath))
 
 Console.WriteLine("[CameraPublisherSim] Press Ctrl+C to stop");
 
-var publisher = new CameraPublisher(singleIngestUri, cameraId, defaultFps, staticFrame, videoPath);
+var publisher = new CameraPublisher(singleIngestUri, cameraId, defaultFps, staticFrame, videoPath, ingestKey);
 await publisher.RunAsync(cts.Token);

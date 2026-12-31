@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
-using System.Net;
 using System.Security.Cryptography;
 using BackendV2.Data;
 using BackendV2.Gateway.Health;
@@ -28,6 +27,7 @@ public sealed class NodeJoinService
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly DeviceKeyStore _keys;
+    private readonly NodeAllocator _allocator;
     private readonly IMqttPublisher _publisher;
     private readonly TopologyCache _topology;
     private readonly DeviceHealthService _health;
@@ -38,7 +38,6 @@ public sealed class NodeJoinService
     private readonly ConcurrentDictionary<(int LineId, uint PhysicalId), (uint Nonce, DateTimeOffset Expires)> _challenges = new();
     private readonly ConcurrentDictionary<(int LineId, uint PhysicalId), byte> _assigning = new();
     private readonly ConcurrentDictionary<uint, PendingDevice> _pendingDevices = new();
-    private readonly SemaphoreSlim _allocationLock = new(1, 1);
 
     // MAC chỉ 4 byte theo tài liệu giao thức, nên giới hạn số lần đoán sai trên mỗi thiết bị.
     private readonly ConcurrentDictionary<uint, (int Failures, DateTimeOffset LockedUntil)> _failures = new();
@@ -46,6 +45,7 @@ public sealed class NodeJoinService
     public NodeJoinService(
         IServiceScopeFactory scopeFactory,
         DeviceKeyStore keys,
+        NodeAllocator allocator,
         IMqttPublisher publisher,
         TopologyCache topology,
         DeviceHealthService health,
@@ -56,6 +56,7 @@ public sealed class NodeJoinService
     {
         _scopeFactory = scopeFactory;
         _keys = keys;
+        _allocator = allocator;
         _publisher = publisher;
         _topology = topology;
         _health = health;
@@ -132,25 +133,18 @@ public sealed class NodeJoinService
     /// </summary>
     public async Task DetachDeviceAsync(uint physicalId, CancellationToken ct)
     {
-        await _allocationLock.WaitAsync(ct);
-        try
+        using var allocation = await _allocator.LockAsync(ct);
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var node = await db.Nodes.FirstOrDefaultAsync(n => n.PhysicalId == physicalId, ct);
+        if (node is null)
         {
-            using var scope = _scopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var node = await db.Nodes.FirstOrDefaultAsync(n => n.PhysicalId == physicalId, ct);
-            if (node is null)
-            {
-                return;
-            }
+            return;
+        }
 
-            Detach(node);
-            await db.SaveChangesAsync(ct);
-            _logger.LogInformation("[Join] Device {Phys:X8} detached from {Node}", physicalId, node.Id);
-        }
-        finally
-        {
-            _allocationLock.Release();
-        }
+        Detach(node);
+        await db.SaveChangesAsync(ct);
+        _logger.LogInformation("[Join] Device {Phys:X8} detached from {Node}", physicalId, node.Id);
     }
 
     private void Detach(Node node)
@@ -246,67 +240,40 @@ public sealed class NodeJoinService
         var config = new NodeConfig(
             NodeId: nodeByteId,
             SampleIntervalMs: _options.DefaultSampleIntervalMs,
-            IpAddress: NodeAddress(lineId, nodeByteId));
+            IpAddress: NodeAllocator.AddressOf(lineId, nodeByteId));
         await SendToUnassignedAsync(lineId, NodeCommand.WriteConfig, NodeAssignment.Encode(physicalId, nodeByteId, config), ct);
     }
 
     /// <summary>Node ID cũ nếu thiết bị đã từng ở tuyến này, ngược lại Node ID nhỏ nhất còn trống.</summary>
     private async Task<byte> AllocateAsync(int lineId, uint physicalId, CancellationToken ct)
     {
-        await _allocationLock.WaitAsync(ct);
-        try
+        using var allocation = await _allocator.LockAsync(ct);
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var existing = await db.Nodes.FirstOrDefaultAsync(n => n.PhysicalId == physicalId, ct);
+        if (existing is { NodeByteId: { } knownId } && existing.LineId == lineId)
         {
-            using var scope = _scopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-
-            var existing = await db.Nodes.FirstOrDefaultAsync(n => n.PhysicalId == physicalId, ct);
-            if (existing is { NodeByteId: { } knownId } && existing.LineId == lineId)
-            {
-                await ApplyMapIdentityAsync(db, existing, physicalId, ct);
-                await EnsureCameraAsync(db, existing, ct);
-                await db.SaveChangesAsync(ct);
-                return knownId;
-            }
-
-            if (existing is not null)
-            {
-                // Thiết bị chuyển tuyến: bản ghi cũ giữ lịch sử nhưng không còn gắn với thiết bị.
-                Detach(existing);
-            }
-
-            // Bản ghi node cũ (kể cả đã chuyển tuyến) vẫn giữ Node ID để khóa chính L{k}-N{n} không bị trùng.
-            var used = (await db.Nodes.Where(n => n.LineId == lineId && n.NodeByteId != null)
-                .Select(n => n.NodeByteId!.Value).ToListAsync(ct)).ToHashSet();
-            var free = Enumerable.Range(1, 254).Select(i => (byte)i).FirstOrDefault(i => !used.Contains(i));
-            if (free == 0)
-            {
-                throw new InvalidOperationException($"Line {lineId} has no free node id; add a new line");
-            }
-
-            var nodeId = DeviceIds.Node(lineId, free);
-            var node = new Node
-            {
-                Id = nodeId,
-                Code = nodeId,
-                Name = $"Node {free} tuyến {lineId}",
-                Description = string.Empty,
-                LineId = lineId,
-                NodeByteId = free,
-                PhysicalId = physicalId,
-                HardwareId = physicalId.ToString("X8"),
-                IpAddress = NodeAddress(lineId, free).ToString(),
-                Status = NodeStatus.Unknown
-            };
-            db.Nodes.Add(node);
-            await ApplyMapIdentityAsync(db, node, physicalId, ct);
-            await EnsureCameraAsync(db, node, ct);
+            await ApplyMapIdentityAsync(db, existing, physicalId, ct);
+            await NodeAllocator.EnsureCameraAsync(db, existing, ct);
             await db.SaveChangesAsync(ct);
-            return free;
+            return knownId;
         }
-        finally
+
+        if (existing is not null)
         {
-            _allocationLock.Release();
+            // Thiết bị chuyển tuyến: bản ghi cũ giữ lịch sử nhưng không còn gắn với thiết bị.
+            Detach(existing);
         }
+
+        var free = await _allocator.NextFreeAsync(db, lineId, ct);
+        var node = NodeAllocator.NewNode(lineId, free, physicalId.ToString("X8"));
+        node.PhysicalId = physicalId;
+        db.Nodes.Add(node);
+        await ApplyMapIdentityAsync(db, node, physicalId, ct);
+        await NodeAllocator.EnsureCameraAsync(db, node, ct);
+        await db.SaveChangesAsync(ct);
+        return free;
     }
 
     /// <summary>
@@ -336,31 +303,6 @@ public sealed class NodeJoinService
             _topology.UpsertLine(new LineEntry(line.Id, line.Name, line.GatewayHardwareId));
         }
     }
-
-    /// <summary>Mọi node đều có camera: tạo bản ghi CAM-L{k}-N{n} nếu chưa có và gắn vào node.</summary>
-    private static async Task EnsureCameraAsync(AppDbContext db, Node node, CancellationToken ct)
-    {
-        var cameraId = DeviceIds.Camera(node.LineId!.Value, node.NodeByteId!.Value);
-        node.CameraId = cameraId;
-        if (await db.Cameras.AnyAsync(c => c.Id == cameraId, ct))
-        {
-            return;
-        }
-
-        db.Cameras.Add(new Camera
-        {
-            Id = cameraId,
-            Name = $"Camera {node.Name}",
-            Description = string.Empty,
-            NodeId = node.Id,
-            Protocol = CameraProtocol.WebSocket,
-            StreamUrl = $"/ws/camera/{cameraId}/view",
-            Status = CameraStatus.Offline
-        });
-    }
-
-    /// <summary>Quy hoạch IP theo docs mục 3: node n của tuyến k là 10.k.1.n.</summary>
-    public static IPAddress NodeAddress(int lineId, byte nodeByteId) => new([10, (byte)lineId, 1, nodeByteId]);
 
     private Task SendToUnassignedAsync(int lineId, NodeCommand command, byte[] payload, CancellationToken ct) =>
         _publisher.PublishAsync(

@@ -20,6 +20,8 @@ public sealed class RealtimeNotifier
     public const string PendingGateway = "PendingGateway";
     public const string PendingDevice = "PendingDevice";
     public const string NodeJoined = "NodeJoined";
+    public const string JoinRequested = "JoinRequested";
+    public const string RegistryChanged = "RegistryChanged";
 
     private readonly IHubContext<SensorHub> _hub;
     private readonly ILogger<RealtimeNotifier> _logger;

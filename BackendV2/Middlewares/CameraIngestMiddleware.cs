@@ -1,5 +1,6 @@
 using System.Net.WebSockets;
 using Microsoft.AspNetCore.Http;
+using BackendV2.Auth;
 using BackendV2.Services;
 
 
@@ -9,11 +10,13 @@ public class CameraIngestMiddleware
 {
     private readonly RequestDelegate _next;
     private readonly CameraRelayRegistry _registry;
+    private readonly CameraAccess _access;
 
-    public CameraIngestMiddleware(RequestDelegate next, CameraRelayRegistry registry)
+    public CameraIngestMiddleware(RequestDelegate next, CameraRelayRegistry registry, CameraAccess access)
     {
         _next = next;
         _registry = registry;
+        _access = access;
     }
 
     public async Task InvokeAsync(HttpContext context)
@@ -28,6 +31,12 @@ public class CameraIngestMiddleware
         if (!isIngestRequest)
         {
             await _next(context);
+            return;
+        }
+
+        if (!_access.CanIngest(context))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return;
         }
 

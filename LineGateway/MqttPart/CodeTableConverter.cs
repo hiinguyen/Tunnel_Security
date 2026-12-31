@@ -140,7 +140,12 @@ public sealed class CodeTableConverter(CodeTable table)
 
         if (command.Node == 0)
         {
-            return UsmsReasons.Unsupported;   // chưa có lệnh nào cho chính Gateway (lệnh nguồn chờ ĐQĐ 12)
+            return UsmsReasons.Unsupported;   // Gateway chưa có kênh nguồn điều khiển được (ĐQĐ 12)
+        }
+
+        if (code.IsForGateway)
+        {
+            return UsmsReasons.BadCommand;   // lệnh của Gateway không bao giờ được chuyển xuống Node
         }
 
         if (command.Node > 254 || command.Kind != code.Kind)

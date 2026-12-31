@@ -10,14 +10,17 @@ public sealed class CameraPublisher
 {
     private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(5);
 
+    private const string KeyHeader = "X-Camera-Key";
+
     private readonly Uri _ingestUri;
+    private readonly string? _ingestKey;
     private readonly string _cameraId;
     private readonly int _fps;
     private readonly TimeSpan _frameInterval;
     private readonly byte[]? _staticFrame;
     private readonly string? _videoPath;
 
-    public CameraPublisher(Uri ingestUri, string cameraId, int fps, byte[]? staticFrame, string? videoPath = null)
+    public CameraPublisher(Uri ingestUri, string cameraId, int fps, byte[]? staticFrame, string? videoPath, string? ingestKey)
     {
         _ingestUri = ingestUri;
         _cameraId = cameraId;
@@ -25,6 +28,7 @@ public sealed class CameraPublisher
         _frameInterval = TimeSpan.FromSeconds(1.0 / Math.Max(1, fps));
         _staticFrame = staticFrame;
         _videoPath = videoPath;
+        _ingestKey = ingestKey;
     }
 
     public async Task RunAsync(CancellationToken cancellationToken)
@@ -42,6 +46,10 @@ public sealed class CameraPublisher
         while (!cancellationToken.IsCancellationRequested)
         {
             using var socket = new ClientWebSocket();
+            if (!string.IsNullOrEmpty(_ingestKey))
+            {
+                socket.Options.SetRequestHeader(KeyHeader, _ingestKey);
+            }
 
             try
             {
