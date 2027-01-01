@@ -53,22 +53,12 @@ public sealed class AlertNotificationService
     /// exception được ném cho nơi gọi hiển thị.
     /// </summary>
     public async Task AcknowledgeAsync(Alert alert)
-    {
-        var previous = _inbox.Dismiss(alert);
-        PendingChanged?.Invoke(this, EventArgs.Empty);
-
-        try
         {
             await DataServiceLocator.Current.AcknowledgeAlertAsync(alert.Id);
-        }
-        catch
-        {
-            _inbox.Restore(alert.Id, previous);
-            Refresh();
-            throw;
-        }
-    }
 
+		_inbox.Dismiss(alert);
+            Refresh();
+        }
     private void Refresh()
     {
         var active = DataServiceLocator.Current.ActiveAlerts.Where(a => _gate is null || _gate.IsActive(a));

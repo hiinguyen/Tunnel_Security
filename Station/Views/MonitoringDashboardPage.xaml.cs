@@ -44,6 +44,7 @@ namespace Station.Views
 
 		// Máy phát âm thanh cảnh báo chạy ngầm
 		private readonly MediaPlayer _alarmPlayer = new MediaPlayer();
+		private Station.Models.AlertSeverity? _playingAlarmSeverity;
 
 
         // Alert notification badge
@@ -74,7 +75,11 @@ namespace Station.Views
             dataService.TopologyLoaded += OnDevicesChanged;
             Unloaded += (_, _) =>
             {
-                AlertNotificationService.Instance.PendingChanged -= OnPendingAlertsChanged;
+				StopAlarmSound();
+
+				AlertNotificationService.Instance.PendingChanged -=
+					OnPendingAlertsChanged;
+
                 dataService.DeviceStatusChanged -= OnDevicesChanged;
                 dataService.TopologyLoaded -= OnDevicesChanged;
             };
@@ -266,14 +271,50 @@ namespace Station.Views
 					Station.Models.AlertSeverity.Medium => "medium.mp3",
 					_ => "low.mp3"
 				};
+
+				_alarmPlayer.Pause();
+
 				var uri = new Uri($"ms-appx:///Assets/Sounds/{soundFileName}");
+
 				_alarmPlayer.Source = MediaSource.CreateFromUri(uri);
-				_alarmPlayer.Volume = severity == Station.Models.AlertSeverity.Critical ? 1.0 : 0.6;
+				_alarmPlayer.IsLoopingEnabled = true;
+				_alarmPlayer.Volume =
+					severity == Station.Models.AlertSeverity.Critical ? 1.0 : 0.6;
+
 				_alarmPlayer.Play();
+				_playingAlarmSeverity = severity;
 			}
 			catch (Exception ex)
 			{
-				Debug.WriteLine($"❌ Lỗi âm thanh: {ex.Message}");
+				_playingAlarmSeverity = null;
+				Debug.WriteLine($"Lỗi âm thanh: {ex.Message}");
+			}
+		}
+
+		private void StopAlarmSound()
+		{
+			_alarmPlayer.Pause();
+			_alarmPlayer.Source = null;
+			_playingAlarmSeverity = null;
+		}
+
+		private void SyncAlarmSound()
+		{
+			var pending = AlertNotificationService.Instance.Pending;
+
+			if (pending.Count == 0)
+			{
+				if (_playingAlarmSeverity.HasValue)
+					StopAlarmSound();
+
+				return;
+			}
+
+			var highestSeverity = pending.Max(a => a.Severity);
+
+			if (_playingAlarmSeverity != highestSeverity)
+			{
+				PlayAlarmSound(highestSeverity);
 			}
 		}
 		private async void InitializeSecurityMap()
@@ -1370,7 +1411,8 @@ namespace Station.Views
 				using var doc = JsonDocument.Parse(jsonContent);
 				var root = doc.RootElement.Clone();
 
-				var features = root.GetProperty("features").EnumerateArray().Select(f => {
+				var features = root.GetProperty("features").EnumerateArray().Select(f =>
+				{
 					var props = f.GetProperty("properties");
 					if (props.GetProperty("id").GetString() == nodeId)
 					{
@@ -1439,33 +1481,75 @@ namespace Station.Views
 		#region Alert Notification (Flash + Badge)
 
 		// Cảnh báo đang tô trên bản đồ: id node -> cảnh báo nặng nhất của node đó.
-		private Dictionary<string, Station.Models.Alert> _mapAlerts = new();
+		private Dictionary<string, (
+			Station.Models.Alert Alert,
+			string Severity,
+			string? PulseSeverity)> _mapAlerts = new();
 
 		/// <summary>Đưa bản đồ về khớp với hàng đợi chờ xác nhận: tô node mới hoặc đổi mức, bỏ tô node không còn cảnh báo.</summary>
 		private void SyncMapAlerts()
 		{
 			if (!_securityMapInitialized) return;
 
-			// Pending xếp mức cao trước nên phần tử đầu của mỗi nhóm là cảnh báo nặng nhất.
-			var next = AlertNotificationService.Instance.Pending
+			var pendingByNode = AlertNotificationService.Instance.Pending
 				.Where(a => !string.IsNullOrEmpty(a.NodeId))
 				.GroupBy(a => a.NodeId)
-				.ToDictionary(g => g.Key, g => g.First());
+				.ToDictionary(
+					g => g.Key,
+					g => g.Max(a => a.Severity).ToString());
 
-			foreach (var (nodeId, alert) in _mapAlerts)
+			var next = new Dictionary<string, (
+				Station.Models.Alert Alert,
+				string Severity,
+				string? PulseSeverity)>();
+
+			var openAlerts = DataServiceLocator.Current.ActiveAlerts
+				.Where(a => !string.IsNullOrEmpty(a.NodeId)
+					&& a.State != Station.Models.AlertState.Resolved
+					&& a.State != Station.Models.AlertState.Closed)
+				.GroupBy(a => a.NodeId);
+
+			foreach (var group in openAlerts)
 			{
-				if (!next.ContainsKey(nodeId)) PostMapNodeAlert("restore-node", alert);
+				var alert = group.OrderByDescending(a => a.Severity).First();
+
+				pendingByNode.TryGetValue(group.Key, out var pulseSeverity);
+
+				next[group.Key] = (
+					alert,
+					alert.Severity.ToString(),
+					pulseSeverity);
 			}
 
-			foreach (var (nodeId, alert) in next)
+			foreach (var (nodeId, previous) in _mapAlerts)
 			{
-				if (!_mapAlerts.TryGetValue(nodeId, out var shown) || shown.Severity != alert.Severity)
-					PostMapNodeAlert("highlight-node", alert);
+				if (!next.ContainsKey(nodeId))
+			{
+					PostMapNodeAlert("restore-node", previous.Alert);
+				}
 			}
+
+			foreach (var (nodeId, current) in next)
+			{
+				var existed = _mapAlerts.TryGetValue(nodeId, out var previous);
+
+				if (!existed ||
+					previous.Severity != current.Severity ||
+					previous.PulseSeverity != current.PulseSeverity)
+				{
+					var focus = current.PulseSeverity == "Critical" &&
+						(!existed || previous.PulseSeverity != "Critical");
+
+					PostMapNodeAlert(
+						"highlight-node",
+						current.Alert,
+						current.PulseSeverity,
+						focus);
+				}
+		}
 
 			_mapAlerts = next;
 		}
-
 		private void OnDevicesChanged(object? sender, EventArgs e)
 		{
 			UpdateConnectionBadge();
@@ -1497,9 +1581,15 @@ namespace Station.Views
 		/// Báo bản đồ nháy (highlight-node) hoặc tắt nháy (restore-node) node của cảnh báo.
 		/// Kèm tên node/tuyến để JS vẫn khớp được khi id backend khác id trong nodes.json.
 		/// </summary>
-		private void PostMapNodeAlert(string type, Station.Models.Alert alert)
+		private void PostMapNodeAlert(
+	string type,
+	Station.Models.Alert alert,
+	string? pulseSeverity = null,
+	bool focus = false)
 		{
-			if (!_securityMapInitialized || SecurityMapWebView?.CoreWebView2 == null || string.IsNullOrEmpty(alert.NodeId))
+			if (!_securityMapInitialized ||
+				SecurityMapWebView?.CoreWebView2 == null ||
+				string.IsNullOrEmpty(alert.NodeId))
 				return;
 
 			var payload = new
@@ -1508,17 +1598,22 @@ namespace Station.Views
 				nodeId = alert.NodeId,
 				nodeName = alert.NodeName,
 				lineName = alert.LineName,
-				severity = alert.Severity.ToString()
+				severity = alert.Severity.ToString(),
+				pulseSeverity,
+				focus
 			};
-			SecurityMapWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
-		}
 
+			SecurityMapWebView.CoreWebView2.PostWebMessageAsJson(
+				JsonSerializer.Serialize(payload));
+		}
 		/// <summary>Đồng bộ badge với hàng đợi cảnh báo chờ xác nhận: một badge duy nhất kèm số lượng.</summary>
 		private void OnPendingAlertsChanged(object? sender, EventArgs e)
 		{
+			SyncAlarmSound();
 			SyncMapAlerts();
 
 			var count = AlertNotificationService.Instance.Pending.Count;
+
 			if (count == 0)
 			{
 				AlertNotificationBadge.Visibility = Visibility.Collapsed;
@@ -1528,7 +1623,6 @@ namespace Station.Views
 			AlertBadgeCountText.Text = count.ToString();
 			AlertNotificationBadge.Visibility = Visibility.Visible;
 		}
-
 		private async void AlertNotificationBadge_Click(object sender, RoutedEventArgs e)
 		{
 			var service = AlertNotificationService.Instance;

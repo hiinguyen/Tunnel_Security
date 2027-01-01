@@ -692,12 +692,12 @@
         }
 
         function worstStatus(features) {
-            const has = (...s) => features.some(f => s.includes(f.properties.status));
-            if (has("Critical")) return "Critical";
-            if (has("High")) return "High";
-            if (has("Medium", "Warning")) return "Medium";
             const nodes = features.filter(f => !f.properties.isHub);
-            return nodes.length > 0 && nodes.every(f => f.properties.status === "Offline") ? "Offline" : "Online";
+
+            const allOffline = nodes.length > 0 &&
+                nodes.every(f => baseStatus(f) === "Offline");
+
+            return allOffline ? "Offline" : "Online";
         }
 
         // Tuyến cống lấy màu của node nặng nhất trên tuyến.
@@ -745,10 +745,23 @@
             node.properties.status = severity; // đổi màu tĩnh của node
             window.map.getSource('sensors').setData(sensorsGeoJson);
             refreshRouteStatus(nodeId);
-            showAlertMarker(nodeId, node.geometry.coordinates, severity);
+            if (msg.pulseSeverity) {
+                showAlertMarker(
+                    nodeId,
+                    node.geometry.coordinates,
+                    msg.pulseSeverity
+                );
+            } else {
+                removeAlertMarker(nodeId);
+            }
 
-            if (severity === "Critical") {
-                window.map.flyTo({ center: node.geometry.coordinates, zoom: 17, pitch: 45, speed: 1.2 });
+            if (msg.focus && msg.pulseSeverity === "Critical") {
+                window.map.flyTo({
+                    center: node.geometry.coordinates,
+                    zoom: 17,
+                    pitch: 45,
+                    speed: 1.2
+                });
             }
         }
 

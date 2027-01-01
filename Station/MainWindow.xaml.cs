@@ -27,7 +27,7 @@ namespace Station
             _configService = new StationConfigService();
             _themeService = ThemeService.Instance;
             _idleMonitor = new SessionIdleMonitor(IdleSessionTimeout);
-            Station.Controls.AlertFlashHost.Attach(this);
+
 
             Title = "Trạm Nghĩa Đô - Hệ thống giám sát xâm nhập";
 
@@ -209,8 +209,6 @@ namespace Station
                 // Apply current theme
                 frame.RequestedTheme = _themeService.CurrentTheme;
 
-                // Cửa sổ module cũng nháy đỏ khi có cảnh báo
-                Station.Controls.AlertFlashHost.Attach(newWindow);
 
                 // Multi-monitor control room: move the module onto another display first, then
                 // maximize, since Maximize() fills whichever display the window currently sits on.
